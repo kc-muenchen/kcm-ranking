@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_ENDPOINTS, apiFetch } from '../config/api'
 import type { LivePayload } from '../types/live'
 
-/** How often to re-read while a tournament is actually in progress. */
+/** How often to re-read while a tournament is in progress and there is no stream. */
 const POLL_LIVE_MS = 20_000
 
 /**
@@ -12,6 +12,15 @@ const POLL_LIVE_MS = 20_000
  */
 const POLL_IDLE_MS = 120_000
 
+/**
+ * Poll interval while the event stream is connected.
+ *
+ * The stream delivers changes in about a second, so this is no longer how
+ * updates arrive - it is the safety net that covers a missed event, and the
+ * way a tournament that starts later is discovered at all.
+ */
+const POLL_STREAMING_MS = 90_000
+
 interface UseLiveTournamentReturn {
   live: LivePayload | null
   /** True only while a tournament is genuinely in progress. */
@@ -20,6 +29,8 @@ interface UseLiveTournamentReturn {
   loading: boolean
   /** Set when the endpoint could not be reached - distinct from "nothing is on". */
   error: string | null
+  /** True while push updates are arriving, rather than 20s polling. */
+  streaming: boolean
   refresh: () => void
 }
 
@@ -34,10 +45,12 @@ export function useLiveTournament(): UseLiveTournamentReturn {
   const [live, setLive] = useState<LivePayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [streaming, setStreaming] = useState(false)
 
-  // Held in a ref so the polling effect does not restart on every response,
+  // Held in refs so the polling effect does not restart on every response,
   // which would reset the interval and make the true period unpredictable.
   const isLiveRef = useRef(false)
+  const streamingRef = useRef(false)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const load = useCallback(async () => {
@@ -66,7 +79,11 @@ export function useLiveTournament(): UseLiveTournamentReturn {
 
     const schedule = () => {
       if (cancelled) return
-      const delay = isLiveRef.current ? POLL_LIVE_MS : POLL_IDLE_MS
+      const delay = streamingRef.current
+        ? POLL_STREAMING_MS
+        : isLiveRef.current
+          ? POLL_LIVE_MS
+          : POLL_IDLE_MS
       timeoutRef.current = setTimeout(tick, delay)
     }
 
@@ -103,11 +120,42 @@ export function useLiveTournament(): UseLiveTournamentReturn {
     }
   }, [load])
 
+  // Push updates. The backend holds one connection to the tournament software
+  // and forwards a `change` whenever it reports one, which lands in about a
+  // second instead of waiting out a poll. Polling continues underneath at a
+  // longer interval, so a dropped stream degrades rather than stalls.
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return undefined
+
+    const source = new EventSource(API_ENDPOINTS.liveStream)
+
+    const markStreaming = (value: boolean) => {
+      streamingRef.current = value
+      setStreaming(value)
+    }
+
+    source.addEventListener('open', () => markStreaming(true))
+    source.addEventListener('change', () => {
+      load()
+    })
+    source.addEventListener('error', () => {
+      // EventSource reconnects on its own; just fall back to the shorter poll
+      // in the meantime.
+      markStreaming(false)
+    })
+
+    return () => {
+      markStreaming(false)
+      source.close()
+    }
+  }, [load])
+
   return {
     live,
     isLive: Boolean(live?.live),
     loading,
     error,
+    streaming,
     refresh: load
   }
 }

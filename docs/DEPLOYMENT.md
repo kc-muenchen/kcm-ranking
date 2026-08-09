@@ -623,12 +623,51 @@ we have looked. So the rule avoids depending on an enum we cannot confirm:
 If a future tournament ever fails to show up, that first rule is the thing to
 check.
 
+### Push updates
+
+Results normally arrive within a second or two, rather than waiting out a poll.
+The backend holds one Socket.IO connection to the tournament software for the
+tournament being played and forwards a change to browsers over SSE
+(`GET /api/live/stream`), which triggers a re-read.
+
+The upstream connection is **read-only and unauthenticated** — this is the same
+gateway the public live page uses:
+
+| | |
+|---|---|
+| Namespace | `https://api.tournament.io/v1/result` |
+| Path | `/socket.io` (Engine.IO v4) |
+| Query | `tournamentId=tio:…` |
+| Event | `new-transactions` → `[{ tournamentId, number, changes: [...] }]` |
+
+The transaction payload carries enough detail to apply changes locally, but we
+deliberately do not: that would mean reimplementing their event sourcing —
+every change type, transaction ordering, and gap recovery when `basedOn` does
+not match what we last saw. Their own client re-reads over REST on the event,
+and so do we. The worst an unrecognised or malformed event can do is cause one
+redundant refetch.
+
+**Polling still runs underneath** at 90s while the stream is connected. It is
+the safety net for a missed event and the only way a tournament that starts
+later is discovered at all, so a dropped stream degrades to the old behaviour
+rather than stalling.
+
+Two headers matter in production and are set by the endpoint: `Cache-Control:
+no-transform` stops the compression middleware buffering the stream, and
+`X-Accel-Buffering: no` stops nginx-proxy doing the same. Without either,
+events are held back until enough bytes accumulate. The stream is also exempt
+from the API rate limiter — it is one long-lived connection, and EventSource
+reconnects every few seconds when a proxy drops it, which would otherwise
+exhaust the window and lock the client out of the ordinary endpoints too.
+
 ### Tunables
 
 | Variable | Default | Effect |
 |---|---|---|
-| `LIVE_CACHE_TTL_MS` | `15000` | How long one upstream read is reused. The frontend polls every 20s, so several viewers share a single fetch. |
+| `LIVE_CACHE_TTL_MS` | `15000` | How long one upstream read is reused. Also the staleness floor if the socket is off. |
 | `LIVE_MAX_AGE_HOURS` | `12` | How old a not-finished tournament may be and still count as running. |
+| `LIVE_SOCKET` | on | Set to `off` to disable push and run on polling alone. |
+| `TIO_SOCKET_URL` | `https://api.tournament.io/v1/result` | Upstream Socket.IO namespace. |
 
 Each uncached request replays the whole stored match history plus tonight's
 results through the rating engine (~1s). That is what lets predictions sharpen
