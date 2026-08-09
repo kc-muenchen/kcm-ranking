@@ -19,7 +19,7 @@ export type TournamentData = unknown
 export type EliminationData = unknown
 export type RankingData = unknown
 
-export type ViewMode = 'overall' | 'tournament' | 'season' | 'probability' | 'player'
+export type ViewMode = 'live' | 'overall' | 'tournament' | 'season' | 'probability' | 'player'
 
 export interface PlayerRecord {
   id?: string

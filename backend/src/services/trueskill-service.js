@@ -7,7 +7,7 @@ import { rateMatches } from './trueskill-engine.js'
  * @param {Map<string, string>} aliasesMap - Map of alias -> canonical name
  * @returns {string} Normalized player name
  */
-function normalizePlayerName(name, aliasesMap) {
+export function normalizePlayerName(name, aliasesMap) {
   if (!name) return name
   const trimmed = name.trim()
   return aliasesMap.get(trimmed) || trimmed
@@ -17,7 +17,7 @@ function normalizePlayerName(name, aliasesMap) {
  * Load all player aliases from database
  * @returns {Promise<Map<string, string>>} Map of alias -> canonical name
  */
-async function loadAliases() {
+export async function loadAliases() {
   const aliases = await prisma.playerAlias.findMany({
     select: {
       alias: true,
@@ -34,12 +34,16 @@ async function loadAliases() {
 }
 
 /**
- * Calculate TrueSkill ratings for all players across all tournaments.
- * Loads and normalizes matches from the database, then hands them to the
- * rating engine.
- * @returns {Promise<Object>} Object with ratings and history keyed by player name
+ * Load every stored match in the shape the rating engine expects, with player
+ * names already alias-normalized.
+ *
+ * Split out from calculateTrueSkillRatings so the live view can rate the
+ * stored history and an in-progress tournament together in one pass, rather
+ * than re-deriving the same query. See live-service.js.
+ *
+ * @returns {Promise<{ matches: Array, aliasesMap: Map<string, string> }>}
  */
-export async function calculateTrueSkillRatings() {
+export async function loadRatableMatches() {
   // Load aliases for name normalization
   const aliasesMap = await loadAliases()
 
@@ -107,7 +111,16 @@ export async function calculateTrueSkillRatings() {
     }
   }).filter(match => match !== null)
 
-  const { ratings, history } = rateMatches(allMatches)
+  return { matches: allMatches, aliasesMap }
+}
+
+/**
+ * Calculate TrueSkill ratings for all players across all tournaments.
+ * @returns {Promise<Object>} Object with ratings and history keyed by player name
+ */
+export async function calculateTrueSkillRatings() {
+  const { matches } = await loadRatableMatches()
+  const { ratings, history } = rateMatches(matches)
 
   return { ratings, history }
 }

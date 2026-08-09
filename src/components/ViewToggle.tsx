@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarBlank, CaretDown, ChartBar, Target, Trophy, Wrench } from '@phosphor-icons/react'
+import { Broadcast, CalendarBlank, CaretDown, ChartBar, Target, Trophy, Wrench } from '@phosphor-icons/react'
 import { spring, springSnappy } from '../lib/motion'
 
 const VIEWS = [
@@ -8,6 +8,13 @@ const VIEWS = [
   { id: 'season', label: 'Season', icon: ChartBar },
   { id: 'tournament', label: 'Tournament', icon: CalendarBlank }
 ] as const
+
+/**
+ * Only present while a tournament is actually being played. It is prepended
+ * rather than added at the end so it reads first on the evening it exists, and
+ * so the three permanent views keep the order people are used to.
+ */
+const LIVE_VIEW = { id: 'live', label: 'Live', icon: Broadcast } as const
 
 const TOOLS = [{ id: 'probability', label: 'Match Probability', icon: Target }] as const
 
@@ -17,7 +24,15 @@ const TOOLS = [{ id: 'probability', label: 'Match Probability', icon: Target }] 
  * A segmented control where the active pill is a single shared element moving
  * between slots via layoutId, rather than three independently fading backgrounds.
  */
-function ViewToggle({ viewMode, onViewModeChange }: { viewMode: any; onViewModeChange: any }) {
+function ViewToggle({
+  viewMode,
+  onViewModeChange,
+  isLive = false
+}: {
+  viewMode: any
+  onViewModeChange: any
+  isLive?: boolean
+}) {
   const [isToolsOpen, setIsToolsOpen] = useState(false)
   const toolsRef = useRef<HTMLDivElement | null>(null)
 
@@ -42,12 +57,14 @@ function ViewToggle({ viewMode, onViewModeChange }: { viewMode: any; onViewModeC
   }, [isToolsOpen])
 
   const isToolActive = TOOLS.some(tool => tool.id === viewMode)
+  const views = isLive ? [LIVE_VIEW, ...VIEWS] : VIEWS
 
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex w-full gap-0.5 rounded-md border border-line bg-surface p-0.5 sm:w-auto">
-        {VIEWS.map(({ id, label, icon: Icon }) => {
+        {views.map(({ id, label, icon: Icon }) => {
           const isActive = viewMode === id
+          const isLiveTab = id === LIVE_VIEW.id
           return (
             <button
               key={id}
@@ -55,7 +72,7 @@ function ViewToggle({ viewMode, onViewModeChange }: { viewMode: any; onViewModeC
               onClick={() => onViewModeChange(id)}
               aria-current={isActive ? 'page' : undefined}
               className={`tactile relative flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-1.5 text-[0.9375rem] font-medium sm:flex-none ${
-                isActive ? 'text-fg' : 'text-fg-dim hover:text-fg'
+                isActive ? 'text-fg' : isLiveTab ? 'text-up hover:text-up' : 'text-fg-dim hover:text-fg'
               }`}
             >
               {isActive && (
@@ -65,7 +82,11 @@ function ViewToggle({ viewMode, onViewModeChange }: { viewMode: any; onViewModeC
                   className="absolute inset-0 rounded-sm border border-line-strong bg-surface-3 shadow-[inset_0_1px_0_var(--hairline)]"
                 />
               )}
-              <Icon size={14} weight="bold" className="relative shrink-0" />
+              {isLiveTab ? (
+                <span className="breathe relative h-1.5 w-1.5 shrink-0 rounded-full bg-up" />
+              ) : (
+                <Icon size={14} weight="bold" className="relative shrink-0" />
+              )}
               <span className="relative whitespace-nowrap">{label}</span>
             </button>
           )

@@ -580,6 +580,61 @@ That would make the ranking update within seconds of a result being entered,
 but needs a public endpoint and shared-secret handling, so cron is the simpler
 starting point.
 
+## Live tournament view
+
+While a tournament is being played, the app shows a **Live** tab with the
+matches on the tables, a TrueSkill win probability for each, the standings so
+far, and what the evening would do to the season table if it ended now. The tab
+only exists while something is running.
+
+`GET /api/live` backs it. The endpoint reads the Tournament.app API on demand
+and **never writes to the database** — a tournament in progress has partial
+results, and importing those would corrupt the ratings every other view is
+derived from. The finished tournament is still picked up later by the scheduled
+import above.
+
+### Prerequisites
+
+The same `TIO_API_TOKEN` the importer needs. Without it the endpoint returns
+500, the Live tab never appears, and the rest of the app is unaffected.
+
+```bash
+docker compose exec stats-backend printenv TIO_API_TOKEN   # token wired through?
+curl -s localhost:3001/api/live | jq '.data.live, .data.reason'
+```
+
+When nothing is running, `live` is `false` and `reason` says why — that field is
+a diagnostic, not user-facing copy.
+
+### How "live" is decided
+
+The API's vocabulary for a tournament in progress is not documented anywhere we
+could find, and every tournament the token can see has read `finished` whenever
+we have looked. So the rule avoids depending on an enum we cannot confirm:
+
+- A tournament counts as live when its state is **not** `finished` and it
+  started within `LIVE_MAX_AGE_HOURS` (default 12). The age window is what stops
+  an abandoned draft from showing as live forever.
+- A match counts as played only when its state is `played`; `bye` is skipped and
+  **any other state is treated as not yet decided**, so an unfamiliar value
+  shows a match as upcoming rather than silently dropping it or counting it into
+  the standings.
+
+If a future tournament ever fails to show up, that first rule is the thing to
+check.
+
+### Tunables
+
+| Variable | Default | Effect |
+|---|---|---|
+| `LIVE_CACHE_TTL_MS` | `15000` | How long one upstream read is reused. The frontend polls every 20s, so several viewers share a single fetch. |
+| `LIVE_MAX_AGE_HOURS` | `12` | How old a not-finished tournament may be and still count as running. |
+
+Each uncached request replays the whole stored match history plus tonight's
+results through the rating engine (~1s). That is what lets predictions sharpen
+as the evening goes on, and it is why the cache exists — lower the TTL only if
+you are willing to pay for it.
+
 ## Next Steps
 
 - Configure [CI/CD Pipeline](./CI_CD.md) for automated deployments
