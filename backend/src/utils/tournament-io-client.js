@@ -13,7 +13,11 @@ export function createTournamentIoClient({ token, baseUrl, fetchImpl } = {}) {
   const doFetch = fetchImpl || fetch;
 
   if (!apiToken) {
-    throw new Error('No API token. Set TIO_API_TOKEN (generate one in Kickertool under Settings -> API).');
+    const error = new Error('No API token. Set TIO_API_TOKEN (generate one in Kickertool under Settings -> API).');
+    // Tagged so callers can tell "not configured" apart from "the upstream API
+    // is down" - the same symptom, but only one of them is ours to fix.
+    error.code = 'NO_API_TOKEN';
+    throw error;
   }
 
   async function get(path, params = {}) {

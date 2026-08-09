@@ -98,12 +98,15 @@ function RankingTable({
   players,
   viewMode,
   onPlayerSelect,
-  selectedSeason
+  selectedSeason,
+  live = false
 }: {
   players: PlayerRecord[]
   viewMode: ViewMode
   onPlayerSelect?: (playerName: string) => void
   selectedSeason: string | null
+  /** The tournament is still being played, so nothing here is final yet. */
+  live?: boolean
 }) {
   const [sorting, setSorting] = useState<SortingState>([{ id: 'rank', desc: false }])
   const [globalFilter, setGlobalFilter] = useState('')
@@ -133,13 +136,19 @@ function RankingTable({
   const columns = useMemo<ColumnDef<PlayerRecord, any>[]>(() => {
     const cols: ColumnDef<PlayerRecord, any>[] = []
 
+    // Mid-tournament there is no final placing - the bracket has not been
+    // played - so a live table ranks on the qualification standing instead.
+    // That is the only position that exists while the group stage is running.
+    const placeOf = (row: any) =>
+      viewMode === 'tournament' ? (live ? row.qualifyingPlace : row.finalPlace) : row.place
+
     cols.push({
       id: 'rank',
-      accessorFn: (row: any) => (viewMode === 'tournament' ? row.finalPlace : row.place) ?? 9999,
-      header: viewMode === 'tournament' ? 'Final place' : 'Rank',
+      accessorFn: (row: any) => placeOf(row) ?? 9999,
+      header: viewMode !== 'tournament' ? 'Rank' : live ? 'Position' : 'Final place',
       cell: ({ row }) => {
         const player: any = row.original
-        const place = viewMode === 'tournament' ? player.finalPlace : player.place
+        const place = placeOf(player)
         const isPodium = typeof place === 'number' && place <= 3
 
         return (
@@ -361,7 +370,7 @@ function RankingTable({
     )
 
     return cols
-  }, [viewMode, onPlayerSelect])
+  }, [viewMode, onPlayerSelect, live])
 
   const initialVisibility = useMemo<VisibilityState>(() => {
     const visibility: VisibilityState = {
@@ -388,7 +397,9 @@ function RankingTable({
     }
 
     if (viewMode === 'tournament') {
-      visibility.qualifyingPlace = true
+      // Live, the rank column already *is* the qualifying place, so showing it
+      // again as its own column just repeats the number.
+      visibility.qualifyingPlace = !live
       visibility.eliminationPlace = false
       visibility.buchholz = true
       visibility.sonnebornBerger = true
@@ -398,7 +409,7 @@ function RankingTable({
     }
 
     return visibility
-  }, [viewMode])
+  }, [viewMode, live])
 
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(initialVisibility)
   useEffect(() => setColumnVisibility(initialVisibility), [initialVisibility])
@@ -422,7 +433,13 @@ function RankingTable({
   const rows = table.getRowModel().rows
 
   const title =
-    viewMode === 'overall' ? 'Overall standings' : viewMode === 'season' ? 'Season standings' : 'Tournament standings'
+    viewMode === 'overall'
+      ? 'Overall standings'
+      : viewMode === 'season'
+        ? 'Season standings'
+        : live
+          ? 'Standings so far'
+          : 'Tournament standings'
 
   const subtitle = (() => {
     if (viewMode === 'season') {
@@ -522,7 +539,9 @@ function RankingTable({
       */}
       <p className="max-w-[76ch] border-l-2 border-line py-1 pl-3 text-[0.9375rem] leading-relaxed text-fg-faint">
         {viewMode === 'tournament'
-          ? 'Ordered by final placing in this tournament. Hover any column heading to see what it means.'
+          ? live
+            ? 'Ordered by current position, from the matches played so far. Hover any column heading to see what it means.'
+            : 'Ordered by final placing in this tournament. Hover any column heading to see what it means.'
           : 'Ordered by season points, then TrueSkill. Season points come from tournament placings plus one point for turning up; TrueSkill is a skill rating that weighs how strong your opponents were, not just how often you won. Hover any column heading to see what it means.'}
       </p>
 
@@ -575,7 +594,12 @@ function RankingTable({
           <tbody>
             {rows.map((row, index) => {
               const player: any = row.original
-              const place = viewMode === 'tournament' ? player.finalPlace : player.place
+              const place =
+                viewMode === 'tournament'
+                  ? live
+                    ? player.qualifyingPlace
+                    : player.finalPlace
+                  : player.place
               const isPodium = typeof place === 'number' && place <= 3
 
               return (

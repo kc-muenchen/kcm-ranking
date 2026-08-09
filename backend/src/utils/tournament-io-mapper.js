@@ -48,7 +48,7 @@ function pointsFor(scored, conceded, rules) {
 }
 
 /** An API entry is either one person or a team carrying its members in `entries`. */
-function membersOf(entry) {
+export function membersOf(entry) {
   if (!entry) return [];
   const members = Array.isArray(entry.entries) && entry.entries.length > 0 ? entry.entries : [entry];
   return members.filter(m => m && m.id && m.name).map(m => ({ _id: m.id, name: m.name }));
@@ -85,7 +85,7 @@ function setTally(encounters, side) {
  * "Round 3" by its number, "FINALS-1-4" by bracket size descending (quarters
  * before semis before the final), anything else by when it started.
  */
-function roundSequence(name) {
+export function roundSequence(name) {
   const round = /^round\s+(\d+)$/i.exec(String(name || ''));
   if (round) return Number(round[1]);
 

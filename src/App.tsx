@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import TournamentSelector from './components/TournamentSelector'
 import SeasonSelector from './components/SeasonSelector'
 import RankingTable from './components/RankingTable'
@@ -7,11 +7,13 @@ import ViewToggle from './components/ViewToggle'
 import EliminationBracket from './components/EliminationBracket'
 import PlayerDetail from './components/PlayerDetail'
 import ProbabilityCalculator from './components/ProbabilityCalculator'
+import LiveView from './components/LiveView'
 import { AppLayout } from './components/AppLayout'
 import { SeasonView } from './components/SeasonView'
 import { EmptyState, ErrorState, LoadingView } from './components/ui/States'
 import { ChartBar } from '@phosphor-icons/react'
 import { useTournaments } from './hooks/useTournaments'
+import { useLiveTournament } from './hooks/useLiveTournament'
 import { useURLState } from './hooks/useURLState'
 import { processTournamentPlayers, processAggregatedPlayers, processSeasonPlayers } from './utils/playerProcessing'
 import { getAvailableSeasons, getSeasonFinal, isTournamentInSeasonWindow } from './utils/seasonUtils'
@@ -41,6 +43,7 @@ if (typeof window !== 'undefined') {
 function App() {
   // Data state
   const { tournaments, loading, error } = useTournaments()
+  const { live, isLive, error: liveError, refresh: refreshLive } = useLiveTournament()
   const [selectedTournament, setSelectedTournament] = useState<Tournament | null>(null)
   const [players, setPlayers] = useState<PlayerRecord[]>([])
   const [aggregatedPlayers, setAggregatedPlayers] = useState<PlayerRecord[]>([])
@@ -54,6 +57,35 @@ function App() {
 
   // Filter state
   const [showFinaleQualifiers, setShowFinaleQualifiers] = useState(false)
+
+  // Open on the live view when a tournament is under way, but only when the
+  // visitor did not ask for something specific - a shared link to a player or a
+  // season has to keep pointing where it says.
+  const autoSelectedLiveRef = useRef(false)
+  useEffect(() => {
+    if (!isLive || autoSelectedLiveRef.current) return
+    autoSelectedLiveRef.current = true
+
+    if (!new URLSearchParams(window.location.search).get('view')) {
+      setViewMode('live')
+    }
+  }, [isLive])
+
+  // Move off the live view when the tournament finishes under someone who is
+  // watching it, rather than leaving them on a tab that no longer exists in the
+  // toggle. Gated on having actually seen it live: someone opening a stale
+  // ?view=live link should be told nothing is running, not silently redirected
+  // to a different page than the one their link named.
+  const wasLiveRef = useRef(false)
+  useEffect(() => {
+    if (isLive) {
+      wasLiveRef.current = true
+      return
+    }
+    if (wasLiveRef.current && viewMode === 'live') {
+      setViewMode('overall')
+    }
+  }, [isLive, viewMode])
 
   // Processing functions - defined before useEffects that use them
   const processPlayers = (tournamentData: unknown) => {
@@ -225,11 +257,15 @@ function App() {
     return seasonPlayers
   }
 
-  const currentPlayers = viewMode === 'overall' 
-    ? aggregatedPlayers 
-    : viewMode === 'season' 
+  const currentPlayers = viewMode === 'overall'
+    ? aggregatedPlayers
+    : viewMode === 'season'
       ? getFilteredSeasonPlayers()
       : players
+
+  // The views that render the standings table. Live and the probability tool
+  // both bring their own layout.
+  const isRankingView = viewMode !== 'probability' && viewMode !== 'live'
 
   // Loading state
   if (loading) {
@@ -301,7 +337,18 @@ function App() {
         <ViewToggle
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
+          isLive={isLive}
         />
+
+        {viewMode === 'live' && (
+          <LiveView
+            live={live}
+            tournaments={tournaments}
+            error={liveError}
+            onRefresh={refreshLive}
+            onPlayerSelect={handlePlayerSelect}
+          />
+        )}
 
         {viewMode === 'tournament' && (
           <TournamentSelector
@@ -333,7 +380,7 @@ function App() {
           <ProbabilityCalculator players={aggregatedPlayers} />
         )}
 
-        {viewMode !== 'probability' && currentPlayers.length > 0 && (
+        {isRankingView && currentPlayers.length > 0 && (
           <>
             <StatsCards
               players={currentPlayers}
@@ -352,7 +399,7 @@ function App() {
           </>
         )}
       
-      {viewMode !== 'probability' && currentPlayers.length === 0 && (
+      {isRankingView && currentPlayers.length === 0 && (
         <EmptyState
           icon={<ChartBar size={18} weight="bold" />}
           title="Nothing to rank yet"

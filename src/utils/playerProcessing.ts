@@ -699,10 +699,37 @@ const convertToPlayerArray = (playerStats: any, trueSkillRatings: any) => {
 }
 
 /**
- * Fetch TrueSkill ratings from backend API
+ * The ratings endpoint replays every stored match to answer, so it is the most
+ * expensive call the app makes - and a single page load already asks for it
+ * from both the aggregated and the season pipelines. The live view asks again
+ * each time a result comes in, so hold the answer briefly and share it.
+ *
+ * Short enough that a rating change during a live tournament still lands.
+ */
+const RATINGS_TTL_MS = 60_000
+let ratingsCache: { at: number; promise: ReturnType<typeof fetchTrueSkillRatingsUncached> } | null = null
+
+/**
+ * Fetch TrueSkill ratings from backend API, reusing a recent response.
+ * The returned Maps are treated as read-only by every caller.
  * @returns {Promise<Object>} Object with playerRatings Map and playerHistory Map
  */
-async function fetchTrueSkillRatings() {
+function fetchTrueSkillRatings() {
+  if (ratingsCache && Date.now() - ratingsCache.at < RATINGS_TTL_MS) {
+    return ratingsCache.promise
+  }
+
+  const promise = fetchTrueSkillRatingsUncached()
+  ratingsCache = { at: Date.now(), promise }
+  return promise
+}
+
+/** Drops the cached ratings, so the next read goes to the API. */
+export function invalidateTrueSkillCache() {
+  ratingsCache = null
+}
+
+async function fetchTrueSkillRatingsUncached() {
   try {
     const response = await apiFetch(API_ENDPOINTS.trueskill)
     const { ratings, history } = response.data
@@ -727,6 +754,9 @@ async function fetchTrueSkillRatings() {
     return { playerRatings, playerHistory }
   } catch (error) {
     console.error('Error fetching TrueSkill ratings from API:', error)
+    // Do not let a transient failure stick for the whole TTL: every player
+    // would show an unrated 0 until it expired.
+    invalidateTrueSkillCache()
     // Return empty maps as fallback
     return { playerRatings: new Map(), playerHistory: new Map() }
   }
