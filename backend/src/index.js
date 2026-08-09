@@ -97,8 +97,14 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// API routes - apply general rate limiting to all routes
-app.use(`${API_PREFIX}/`, apiLimiter);
+// API routes - apply general rate limiting to all routes.
+// The live event stream is exempt: it is one long-lived connection rather than
+// a series of requests, and EventSource reconnects every few seconds when a
+// proxy drops it - which would otherwise exhaust the window and lock the client
+// out of the ordinary read endpoints too.
+app.use(`${API_PREFIX}/`, (req, res, next) =>
+  req.path === '/live/stream' ? next() : apiLimiter(req, res, next)
+);
 
 // Read-only routes (no authentication required, only general rate limiting)
 app.use(`${API_PREFIX}/players`, playersRouter);

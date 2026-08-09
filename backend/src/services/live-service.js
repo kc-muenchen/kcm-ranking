@@ -16,6 +16,7 @@ import { createTournamentIoClient, fetchTournamentBundle } from '../utils/tourna
 import { mapTournamentBundle, membersOf, roundSequence } from '../utils/tournament-io-mapper.js'
 import { loadRatableMatches, normalizePlayerName } from './trueskill-service.js'
 import { rateMatches, TRUESKILL_CONFIG } from './trueskill-engine.js'
+import { closeUpstream, followTournament, onTransactions } from './live-socket.js'
 
 /** How long a live payload is reused before the upstream API is hit again. */
 const CACHE_TTL_MS = Number(process.env.LIVE_CACHE_TTL_MS || 15_000)
@@ -36,6 +37,33 @@ const MAX_AGE_HOURS = Number(process.env.LIVE_MAX_AGE_HOURS || 12)
 const FINISHED = 'finished'
 
 let cache = { at: 0, payload: null }
+
+/** Subscribers to be told when the live data has actually changed. */
+const changeListeners = new Set()
+
+/**
+ * Registers a callback fired when the tournament software reports a change.
+ * Used by the SSE endpoint to push clients rather than have them poll.
+ * @returns {() => void} unsubscribe
+ */
+export function onLiveChange(listener) {
+  changeListeners.add(listener)
+  return () => changeListeners.delete(listener)
+}
+
+// A change upstream makes the cached payload wrong by definition, so drop it
+// and let the next read rebuild. Deliberately not rebuilding here: with nobody
+// watching, that would replay the rating history for an audience of none.
+onTransactions(change => {
+  cache = { at: 0, payload: null }
+  changeListeners.forEach(listener => {
+    try {
+      listener(change)
+    } catch (error) {
+      console.error('live change listener failed:', error)
+    }
+  })
+})
 
 /**
  * Classifies a match from the API.
@@ -243,6 +271,9 @@ function toLiveMatches(matches, aliasesMap, ratings) {
  */
 export async function getLiveTournament({ force = false, client: injected } = {}) {
   if (!force && cache.payload && Date.now() - cache.at < CACHE_TTL_MS) {
+    // Re-assert the subscription on the cheap path too, so the socket survives
+    // a dropped connection without waiting for the cache to expire.
+    if (cache.payload.live) followTournament(cache.payload.tournament.id)
     return { ...cache.payload, cached: true }
   }
 
@@ -251,10 +282,15 @@ export async function getLiveTournament({ force = false, client: injected } = {}
   const { tournament: candidate, reason } = selectLiveTournament(tournaments)
 
   if (!candidate) {
+    // Nothing to follow: drop the upstream connection rather than hold one
+    // open against a tournament that has finished.
+    closeUpstream()
     const payload = { live: false, reason, fetchedAt: new Date().toISOString() }
     cache = { at: Date.now(), payload }
     return payload
   }
+
+  followTournament(candidate.id)
 
   const bundle = await fetchTournamentBundle(client, candidate.id)
   const matches = allMatches(bundle)

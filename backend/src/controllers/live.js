@@ -1,4 +1,4 @@
-import { getLiveTournament } from '../services/live-service.js'
+import { getLiveTournament, onLiveChange } from '../services/live-service.js'
 
 // GET /api/live
 export async function getLive(req, res, next) {
@@ -19,4 +19,39 @@ export async function getLive(req, res, next) {
     }
     next(error)
   }
+}
+
+/** How often to write a comment so idle connections are not reaped. */
+const HEARTBEAT_MS = 25_000
+
+// GET /api/live/stream - server-sent events, one `change` per upstream change.
+export function streamLive(req, res) {
+  res.set({
+    'Content-Type': 'text/event-stream',
+    // no-transform also stops the compression middleware buffering the stream,
+    // which would hold events back until enough bytes had accumulated.
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    // nginx-proxy buffers proxied responses by default, which defeats SSE.
+    'X-Accel-Buffering': 'no'
+  })
+  res.flushHeaders?.()
+
+  // Tells EventSource how long to wait before reconnecting.
+  res.write('retry: 5000\n\n')
+
+  const unsubscribe = onLiveChange(change => {
+    res.write(`event: change\ndata: ${JSON.stringify(change)}\n\n`)
+  })
+
+  const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), HEARTBEAT_MS)
+
+  const close = () => {
+    clearInterval(heartbeat)
+    unsubscribe()
+    res.end()
+  }
+
+  req.on('close', close)
+  req.on('error', close)
 }

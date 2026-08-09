@@ -43,7 +43,7 @@ if (typeof window !== 'undefined') {
 function App() {
   // Data state
   const { tournaments, loading, error } = useTournaments()
-  const { live, isLive, error: liveError, refresh: refreshLive } = useLiveTournament()
+  const { live, isLive, error: liveError, streaming: liveStreaming, refresh: refreshLive } = useLiveTournament()
   const [selectedTournament, setSelectedTournament] = useState<Tournament | null>(null)
   const [players, setPlayers] = useState<PlayerRecord[]>([])
   const [aggregatedPlayers, setAggregatedPlayers] = useState<PlayerRecord[]>([])
@@ -345,6 +345,7 @@ function App() {
             live={live}
             tournaments={tournaments}
             error={liveError}
+            streaming={liveStreaming}
             onRefresh={refreshLive}
             onPlayerSelect={handlePlayerSelect}
           />

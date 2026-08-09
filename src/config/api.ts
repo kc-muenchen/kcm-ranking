@@ -22,6 +22,7 @@ export const API_ENDPOINTS = {
   aliases: `${API_BASE_URL}/api/aliases`,
   trueskill: `${API_BASE_URL}/api/trueskill`,
   live: `${API_BASE_URL}/api/live`,
+  liveStream: `${API_BASE_URL}/api/live/stream`,
 };
 
 /**

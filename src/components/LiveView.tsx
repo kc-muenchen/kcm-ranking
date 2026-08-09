@@ -42,12 +42,15 @@ function LiveView({
   live,
   tournaments,
   error,
+  streaming = false,
   onRefresh,
   onPlayerSelect
 }: {
   live: LivePayload | null
   tournaments: Tournament[]
   error: string | null
+  /** Push updates are connected, so results land in about a second. */
+  streaming?: boolean
   onRefresh: () => void
   onPlayerSelect: (playerName: string) => void
 }) {
@@ -136,7 +139,12 @@ function LiveView({
             <ArrowClockwise size={12} weight="bold" />
             Refresh
           </button>
-          {updatedAgo && <span>Updated {updatedAgo}, and every 20 seconds</span>}
+          {updatedAgo && (
+            <span>
+              Updated {updatedAgo}
+              {streaming ? ', live as results are entered' : ', and every 20 seconds'}
+            </span>
+          )}
           {error && <span className="text-warn">· last refresh failed</span>}
         </div>
       </header>
