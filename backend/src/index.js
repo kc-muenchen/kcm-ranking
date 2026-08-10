@@ -11,6 +11,11 @@ import statsRouter from './routes/stats.js';
 import aliasesRouter from './routes/aliases.js';
 import trueskillRouter from './routes/trueskill.js';
 import liveRouter from './routes/live.js';
+import authRouter from './routes/auth.js';
+import betsRouter from './routes/bets.js';
+import outrightRouter from './routes/outright.js';
+import cookieParser from 'cookie-parser';
+import { attachUser } from './middleware/session.js';
 import { requireApiKey } from './middleware/auth.js';
 
 dotenv.config();
@@ -70,6 +75,12 @@ const corsOptions = {
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
+
+// Resolves the session cookie into req.user, or leaves it null. Runs for every
+// request because most endpoints are readable either way; the ones that need an
+// account guard themselves with requireUser.
+app.use(attachUser);
 
 // Rate limiting - disabled in development
 const apiLimiter = process.env.NODE_ENV === 'development' 
@@ -112,6 +123,9 @@ app.use(`${API_PREFIX}/stats`, statsRouter);
 app.use(`${API_PREFIX}/tournaments`, tournamentsRouter);
 app.use(`${API_PREFIX}/trueskill`, trueskillRouter);
 app.use(`${API_PREFIX}/live`, liveRouter);
+app.use(`${API_PREFIX}/auth`, authRouter);
+app.use(`${API_PREFIX}/bets`, betsRouter);
+app.use(`${API_PREFIX}/outright`, outrightRouter);
 
 // Aliases routes - GET requests are read-only, POST/PUT/DELETE require auth
 // We'll handle write operations in the route handlers

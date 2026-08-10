@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import logo from '../Logo-kcm.png'
 import ScrollToTop from './ScrollToTop'
 import { ThemeToggle } from './ThemeToggle'
+import AccountMenu from './AccountMenu'
+import PlayerLinkDialog from './PlayerLinkDialog'
 
 /**
  * App shell: a compact sticky command bar over a full-bleed content column.
@@ -10,6 +12,8 @@ import { ThemeToggle } from './ThemeToggle'
  * belongs to data. Brand sits hard left, context hard right, nothing centred.
  */
 export const AppLayout = ({ children }: { children: ReactNode }) => {
+  const [isLinkingPlayer, setIsLinkingPlayer] = useState(false)
+
   return (
     <div className="flex min-h-[100dvh] flex-col bg-bg">
       <header className="sticky top-0 z-30 border-b border-line bg-bg/80 shadow-[inset_0_-1px_0_var(--hairline)] backdrop-blur-xl">
@@ -25,14 +29,17 @@ export const AppLayout = ({ children }: { children: ReactNode }) => {
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="eyebrow hidden items-center gap-2 sm:inline-flex">
+            <span className="eyebrow hidden items-center gap-2 lg:inline-flex">
               <span className="breathe inline-block h-1.5 w-1.5 rounded-full bg-up" aria-hidden="true" />
               KC München
             </span>
+            <AccountMenu onManagePlayer={() => setIsLinkingPlayer(true)} />
             <ThemeToggle />
           </div>
         </div>
       </header>
+
+      <PlayerLinkDialog open={isLinkingPlayer} onClose={() => setIsLinkingPlayer(false)} />
 
       <main className="flex-1">
         <div className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-8">{children}</div>

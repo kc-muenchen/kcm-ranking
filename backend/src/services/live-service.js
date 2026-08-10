@@ -17,6 +17,9 @@ import { mapTournamentBundle, membersOf, roundSequence } from '../utils/tourname
 import { loadRatableMatches, normalizePlayerName } from './trueskill-service.js'
 import { rateMatches, TRUESKILL_CONFIG } from './trueskill-engine.js'
 import { closeUpstream, followTournament, onTransactions } from './live-socket.js'
+import { syncMarkets } from './betting-service.js'
+import { syncOutright, settleOutright } from './outright-service.js'
+import prisma from '../utils/db.js'
 
 /** How long a live payload is reused before the upstream API is hit again. */
 const CACHE_TTL_MS = Number(process.env.LIVE_CACHE_TTL_MS || 15_000)
@@ -181,6 +184,34 @@ export function summariseProgress(matches) {
   }
 }
 
+/**
+ * The field: one row per entrant with their rating and current position.
+ *
+ * Names are canonicalised here because the standings use whatever the
+ * tournament software was given, while ratings are keyed by the alias-resolved
+ * name - two spellings of the same person would otherwise price as two people.
+ */
+function buildEntrants(data, aliasesMap, ratings) {
+  const standings = data.qualifying?.[0]?.standings || []
+
+  return standings
+    .filter(standing => !standing.deactivated && !standing.removed)
+    .map(standing => {
+      const name = normalizePlayerName(standing.name, aliasesMap)
+      const rating = ratings[name]
+
+      return {
+        name,
+        displayName: standing.name,
+        mu: rating ? rating.mu : TRUESKILL_CONFIG.mu,
+        sigma: rating ? rating.sigma : TRUESKILL_CONFIG.sigma,
+        rated: Boolean(rating),
+        points: standing.stats?.points ?? 0,
+        matches: standing.stats?.matches ?? 0
+      }
+    })
+}
+
 /** Attaches the canonical name and current rating to each member of an entry. */
 function toRatedTeam(entry, aliasesMap, ratings) {
   const members = membersOf(entry)
@@ -285,6 +316,9 @@ export async function getLiveTournament({ force = false, client: injected } = {}
     // Nothing to follow: drop the upstream connection rather than hold one
     // open against a tournament that has finished.
     closeUpstream()
+    settlePendingOutrights(client, null).catch(error =>
+      console.error('Could not settle outrights:', error)
+    )
     const payload = { live: false, reason, fetchedAt: new Date().toISOString() }
     cache = { at: Date.now(), payload }
     return payload
@@ -327,11 +361,70 @@ export async function getLiveTournament({ force = false, client: injected } = {}
     hasStarted: matches.length > 0,
     matches: toLiveMatches(matches, aliasesMap, ratings),
     ratedMatchesTonight: tonight.length,
+    // The field, with ratings and where each entrant stands. The outright
+    // simulator needs all of it in one place: standings carry raw names while
+    // ratings are keyed by canonical ones, so resolve that here rather than
+    // making every consumer redo it.
+    entrants: buildEntrants(data, aliasesMap, ratings),
     data
   }
 
   cache = { at: Date.now(), payload }
+
+  // Markets follow the feed: opened while a match waits for a table, closed
+  // once it is announced, settled once it is played. Deliberately not awaited
+  // into the response - a betting problem must not stop the live view
+  // rendering, and every step is idempotent so the next build retries it.
+  syncMarkets(payload, matches).catch(error =>
+    console.error('Could not sync betting markets:', error)
+  )
+  syncOutright(payload).catch(error =>
+    console.error('Could not sync the outright market:', error)
+  )
+  settlePendingOutrights(client, candidate.id).catch(error =>
+    console.error('Could not settle outrights:', error)
+  )
+
   return payload
+}
+
+/**
+ * Settles outright markets whose tournament has finished.
+ *
+ * An outright resolves on the final standings, which arrive after the
+ * tournament has left the live feed - so unlike match bets it cannot be settled
+ * from the live payload. This looks for markets still pending on a tournament
+ * that is no longer the live one, reads its result, and pays out.
+ *
+ * Cheap when there is nothing to do: one indexed query returning no rows.
+ */
+async function settlePendingOutrights(client, liveTournamentId) {
+  const pending = await prisma.outrightMarket.findMany({
+    where: { status: { in: ['open', 'closed'] }, tournamentId: { not: liveTournamentId ?? undefined } },
+    select: { tournamentId: true }
+  })
+
+  for (const { tournamentId } of pending) {
+    try {
+      const bundle = await fetchTournamentBundle(client, tournamentId)
+
+      // Only settle a tournament that is actually over. One that is merely
+      // absent from the feed might just be between rounds.
+      if (bundle.tournament.state !== FINISHED) continue
+
+      const { data } = mapTournamentBundle(bundle)
+      const { aliasesMap } = await loadRatableMatches()
+      const first = data.qualifying?.[0]?.standings?.[0]
+      const winner = first ? normalizePlayerName(first.name, aliasesMap) : null
+
+      const settled = await settleOutright(tournamentId, winner)
+      if (settled) console.log(`outright settled for ${tournamentId}: ${winner ?? 'void'}`)
+    } catch (error) {
+      // Leave it pending and try again next time rather than voiding a market
+      // because one fetch failed.
+      console.error(`Could not settle outright ${tournamentId}:`, error.message)
+    }
+  }
 }
 
 /** Drops the cached payload. Exported for tests. */
