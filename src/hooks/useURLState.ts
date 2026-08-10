@@ -2,7 +2,7 @@ import { useEffect, useCallback, useRef } from 'react'
 import { URLStateOptions, URLStateUpdates } from '../types/components'
 
 const isViewMode = (value: string | null): value is URLStateOptions['viewMode'] => {
-  return value === 'live' || value === 'overall' || value === 'tournament' || value === 'season' || value === 'probability' || value === 'player'
+  return value === 'live' || value === 'predictions' || value === 'overall' || value === 'tournament' || value === 'season' || value === 'probability' || value === 'player'
 }
 
 /**

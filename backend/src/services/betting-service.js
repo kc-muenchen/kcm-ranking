@@ -410,30 +410,36 @@ export async function listMyBets(userId) {
  * and would pad the table with people who are not playing.
  */
 export async function leaderboard() {
+  // Both kinds of bet count. They come from separate tables because a match
+  // market is two-sided and an outright is N-way, but to a player they are
+  // simply bets - counting only one kind would show a balance that moved for
+  // reasons the numbers beside it do not explain.
   const users = await prisma.user.findMany({
-    where: { bets: { some: {} } },
+    where: { OR: [{ bets: { some: {} } }, { outrightBets: { some: {} } }] },
     select: {
       id: true,
       displayName: true,
       balance: true,
       player: { select: { name: true } },
-      bets: { select: { status: true, stake: true, payout: true } }
+      bets: { select: { status: true, stake: true, payout: true } },
+      outrightBets: { select: { status: true, stake: true, payout: true } }
     }
   })
 
   return users
     .map(user => {
-      const settled = user.bets.filter(bet => bet.status === 'won' || bet.status === 'lost')
+      const all = [...user.bets, ...user.outrightBets]
+      const settled = all.filter(bet => bet.status === 'won' || bet.status === 'lost')
       const won = settled.filter(bet => bet.status === 'won').length
-      const staked = user.bets.reduce((sum, bet) => sum + bet.stake, 0)
-      const returned = user.bets.reduce((sum, bet) => sum + bet.payout, 0)
+      const staked = all.reduce((sum, bet) => sum + bet.stake, 0)
+      const returned = all.reduce((sum, bet) => sum + bet.payout, 0)
 
       return {
         id: user.id,
         name: user.player?.name ?? user.displayName ?? 'Unclaimed account',
         balance: user.balance,
         profit: user.balance - STARTING_BALANCE,
-        bets: user.bets.length,
+        bets: all.length,
         settled: settled.length,
         won,
         hitRate: settled.length > 0 ? Math.round((won / settled.length) * 1000) / 10 : null,

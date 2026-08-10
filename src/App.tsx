@@ -8,6 +8,7 @@ import EliminationBracket from './components/EliminationBracket'
 import PlayerDetail from './components/PlayerDetail'
 import ProbabilityCalculator from './components/ProbabilityCalculator'
 import LiveView from './components/LiveView'
+import BettingLeaderboard from './components/BettingLeaderboard'
 import { AppLayout } from './components/AppLayout'
 import { SeasonView } from './components/SeasonView'
 import { EmptyState, ErrorState, LoadingView } from './components/ui/States'
@@ -265,7 +266,7 @@ function App() {
 
   // The views that render the standings table. Live and the probability tool
   // both bring their own layout.
-  const isRankingView = viewMode !== 'probability' && viewMode !== 'live'
+  const isRankingView = viewMode !== 'probability' && viewMode !== 'live' && viewMode !== 'predictions'
 
   // Loading state
   if (loading) {
@@ -350,6 +351,8 @@ function App() {
             onPlayerSelect={handlePlayerSelect}
           />
         )}
+
+        {viewMode === 'predictions' && <BettingLeaderboard />}
 
         {viewMode === 'tournament' && (
           <TournamentSelector

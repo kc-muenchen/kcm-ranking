@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Broadcast, CalendarBlank, CaretDown, ChartBar, Target, Trophy, Wrench } from '@phosphor-icons/react'
+import { Broadcast, CalendarBlank, CaretDown, ChartBar, Coins, Target, Trophy, Wrench } from '@phosphor-icons/react'
 import { spring, springSnappy } from '../lib/motion'
 
 const VIEWS = [
   { id: 'overall', label: 'Overall', icon: Trophy },
   { id: 'season', label: 'Season', icon: ChartBar },
-  { id: 'tournament', label: 'Tournament', icon: CalendarBlank }
+  { id: 'tournament', label: 'Tournament', icon: CalendarBlank },
+  { id: 'predictions', label: 'Predictions', icon: Coins }
 ] as const
 
 /**
@@ -61,7 +62,7 @@ function ViewToggle({
 
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex w-full gap-0.5 rounded-md border border-line bg-surface p-0.5 sm:w-auto">
+      <div className="flex w-full gap-0.5 overflow-x-auto rounded-md border border-line bg-surface p-0.5 sm:w-auto">
         {views.map(({ id, label, icon: Icon }) => {
           const isActive = viewMode === id
           const isLiveTab = id === LIVE_VIEW.id
@@ -71,7 +72,7 @@ function ViewToggle({
               type="button"
               onClick={() => onViewModeChange(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`tactile relative flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-1.5 text-[0.9375rem] font-medium sm:flex-none ${
+              className={`tactile relative flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-3 py-1.5 text-[0.9375rem] font-medium sm:flex-none ${
                 isActive ? 'text-fg' : isLiveTab ? 'text-up hover:text-up' : 'text-fg-dim hover:text-fg'
               }`}
             >
