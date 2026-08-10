@@ -450,4 +450,134 @@ export async function leaderboard() {
     .sort((a, b) => b.balance - a.balance)
 }
 
+/**
+ * One player's betting record.
+ *
+ * Public, like the standings: this is a club game played with points, and half
+ * the fun is seeing what somebody backed. Nothing here exposes an account -
+ * no address, no session, only what was staked and how it went.
+ *
+ * The derived numbers are chosen to say something the balance does not.
+ * Average odds taken separates the player who grinds favourites from the one
+ * hunting longshots; the two can hold identical balances and be playing
+ * completely different games.
+ */
+export async function playerBettingStats(userId) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      displayName: true,
+      balance: true,
+      player: { select: { name: true } },
+      bets: {
+        orderBy: { createdAt: 'desc' },
+        include: {
+          market: {
+            select: {
+              team1Name: true,
+              team2Name: true,
+              roundName: true,
+              tournamentName: true,
+              winner: true,
+              team1Score: true,
+              team2Score: true
+            }
+          }
+        }
+      },
+      outrightBets: {
+        orderBy: { createdAt: 'desc' },
+        include: { market: { select: { tournamentName: true, winnerName: true } } }
+      }
+    }
+  })
+
+  if (!user) return null
+
+  const matchBets = user.bets.map(bet => ({
+    id: bet.id,
+    kind: 'match',
+    createdAt: bet.createdAt,
+    pick: bet.side === 1 ? bet.market.team1Name : bet.market.team2Name,
+    against: bet.side === 1 ? bet.market.team2Name : bet.market.team1Name,
+    context: bet.market.roundName,
+    tournamentName: bet.market.tournamentName,
+    stake: bet.stake,
+    odds: bet.odds,
+    potentialReturn: bet.potentialReturn,
+    status: bet.status,
+    payout: bet.payout,
+    result:
+      bet.market.team1Score === null
+        ? null
+        : `${bet.market.team1Score}-${bet.market.team2Score}`
+  }))
+
+  const outrightBets = user.outrightBets.map(bet => ({
+    id: bet.id,
+    kind: 'outright',
+    createdAt: bet.createdAt,
+    pick: bet.playerName,
+    against: null,
+    context: 'Winner tonight',
+    tournamentName: bet.market.tournamentName,
+    stake: bet.stake,
+    odds: bet.odds,
+    potentialReturn: bet.potentialReturn,
+    status: bet.status,
+    payout: bet.payout,
+    result: bet.market.winnerName
+  }))
+
+  const all = [...matchBets, ...outrightBets].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+  )
+
+  const settled = all.filter(bet => bet.status === 'won' || bet.status === 'lost')
+  const won = settled.filter(bet => bet.status === 'won')
+  const staked = all.reduce((sum, bet) => sum + bet.stake, 0)
+  const returned = all.reduce((sum, bet) => sum + bet.payout, 0)
+  const settledStake = settled.reduce((sum, bet) => sum + bet.stake, 0)
+  const settledReturn = settled.reduce((sum, bet) => sum + bet.payout, 0)
+
+  // Odds below 2 are odds-on: the market thinks your pick is more likely than
+  // not. Splitting on that is what distinguishes styles of play.
+  const favourites = settled.filter(bet => bet.odds < 2)
+  const underdogs = settled.filter(bet => bet.odds >= 2)
+  const rate = list =>
+    list.length > 0
+      ? Math.round((list.filter(b => b.status === 'won').length / list.length) * 1000) / 10
+      : null
+
+  return {
+    id: user.id,
+    name: user.player?.name ?? user.displayName ?? 'Unclaimed account',
+    balance: user.balance,
+    profit: user.balance - STARTING_BALANCE,
+    stats: {
+      bets: all.length,
+      open: all.filter(bet => bet.status === 'open').length,
+      settled: settled.length,
+      won: won.length,
+      hitRate: rate(settled),
+      staked,
+      returned,
+      // Only settled bets can have a return, so an open stake would drag this
+      // down for no reason.
+      roi: settledStake > 0
+        ? Math.round(((settledReturn - settledStake) / settledStake) * 1000) / 10
+        : null,
+      averageOdds:
+        all.length > 0
+          ? Math.round((all.reduce((sum, bet) => sum + bet.odds, 0) / all.length) * 100) / 100
+          : null,
+      biggestWin: won.reduce((best, bet) => Math.max(best, bet.payout), 0),
+      favourites: { bets: favourites.length, hitRate: rate(favourites) },
+      underdogs: { bets: underdogs.length, hitRate: rate(underdogs) }
+    },
+    bets: all.slice(0, 50)
+  }
+}
+
 export const BETTING_CONFIG = { STARTING_BALANCE, MAX_ODDS, MIN_ODDS, MIN_STAKE }

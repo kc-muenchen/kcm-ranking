@@ -33,6 +33,7 @@ export const API_ENDPOINTS = {
     place: `${API_BASE_URL}/api/bets`,
     mine: `${API_BASE_URL}/api/bets/me`,
     leaderboard: `${API_BASE_URL}/api/bets/leaderboard`,
+    player: (id: string) => `${API_BASE_URL}/api/bets/player/${id}`,
   },
   outright: {
     market: `${API_BASE_URL}/api/outright`,

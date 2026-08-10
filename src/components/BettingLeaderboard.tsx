@@ -4,6 +4,8 @@ import { Coins } from '@phosphor-icons/react'
 import { API_ENDPOINTS, apiFetch } from '../config/api'
 import { useAuth } from '../hooks/useAuth'
 import { EmptyState, ErrorState } from './ui/States'
+import BettingPlayerDetail from './BettingPlayerDetail'
+import { CaretDown } from '@phosphor-icons/react'
 import { staggerChild, staggerParent } from '../lib/motion'
 
 interface Standing {
@@ -29,6 +31,7 @@ interface Standing {
 function BettingLeaderboard() {
   const { user } = useAuth()
   const [rows, setRows] = useState<Standing[] | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -62,7 +65,8 @@ function BettingLeaderboard() {
 
       <p className="max-w-[76ch] border-l-2 border-line py-1 pl-3 text-[0.9375rem] leading-relaxed text-fg-faint">
         Ranked on points held, not on how often you are right — backing every favourite is easy and
-        earns almost nothing. Hit rate counts only settled bets. Points, never money.
+        earns almost nothing. Hit rate counts only settled bets. Points, never money. Open a row to
+        see what somebody backed.
       </p>
 
       <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
@@ -81,11 +85,14 @@ function BettingLeaderboard() {
           <motion.tbody variants={staggerParent} initial="hidden" animate="show">
             {(rows ?? []).map((row, index) => {
               const isMe = user?.playerName === row.name
-              return (
+              return [
                 <motion.tr
                   key={row.id}
                   variants={staggerChild}
-                  className={`border-b border-line ${isMe ? 'bg-accent/5' : ''}`}
+                  onClick={() => setOpenId(openId === row.id ? null : row.id)}
+                  className={`cursor-pointer border-b border-line hover:bg-surface ${
+                    isMe ? 'bg-accent/5' : ''
+                  } ${openId === row.id ? 'bg-surface' : ''}`}
                 >
                   <td className="py-2.5 pr-3">
                     <span
@@ -97,8 +104,17 @@ function BettingLeaderboard() {
                     </span>
                   </td>
                   <td className="py-2.5 pr-3 text-[0.9375rem] text-fg">
-                    {row.name}
-                    {isMe && <span className="ml-2 text-[0.8125rem] text-accent">you</span>}
+                    <span className="flex items-center gap-1.5">
+                      <CaretDown
+                        size={11}
+                        weight="bold"
+                        className={`shrink-0 text-fg-faint transition-transform ${
+                          openId === row.id ? 'rotate-180' : ''
+                        }`}
+                      />
+                      {row.name}
+                      {isMe && <span className="text-[0.8125rem] text-accent">you</span>}
+                    </span>
                   </td>
                   <td className="tnum py-2.5 pr-3 text-right text-[0.9375rem] font-medium text-fg">
                     {row.balance.toLocaleString()}
@@ -129,8 +145,15 @@ function BettingLeaderboard() {
                       `${row.hitRate}%`
                     )}
                   </td>
-                </motion.tr>
-              )
+                </motion.tr>,
+                openId === row.id ? (
+                  <tr key={`${row.id}-detail`}>
+                    <td colSpan={7} className="p-0">
+                      <BettingPlayerDetail userId={row.id} />
+                    </td>
+                  </tr>
+                ) : null
+              ]
             })}
           </motion.tbody>
         </table>

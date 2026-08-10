@@ -3,7 +3,8 @@ import {
   leaderboard,
   listMarkets,
   listMyBets,
-  placeBet
+  placeBet,
+  playerBettingStats
 } from '../services/betting-service.js'
 import { getLiveTournament } from '../services/live-service.js'
 
@@ -69,6 +70,17 @@ export async function createBet(req, res, next) {
 export async function getMyBets(req, res, next) {
   try {
     res.json({ success: true, data: await listMyBets(req.user.id) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// GET /api/bets/player/:userId - one player's record, public like the standings
+export async function getPlayerStats(req, res, next) {
+  try {
+    const stats = await playerBettingStats(String(req.params.userId))
+    if (!stats) return res.status(404).json({ error: 'No such player.' })
+    res.json({ success: true, data: stats })
   } catch (error) {
     next(error)
   }
