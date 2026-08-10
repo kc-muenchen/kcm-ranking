@@ -451,16 +451,15 @@ export async function leaderboard() {
 }
 
 /**
- * One player's betting record.
+ * One player's headline numbers.
+ *
+ * Deliberately does not join the markets. Computing these needs only the
+ * stake, price, status and payout - pulling the fixture names and scores as
+ * well would be joining two tables to render six figures, on every row anyone
+ * opens. The bets themselves are a separate call, made only if asked for.
  *
  * Public, like the standings: this is a club game played with points, and half
- * the fun is seeing what somebody backed. Nothing here exposes an account -
- * no address, no session, only what was staked and how it went.
- *
- * The derived numbers are chosen to say something the balance does not.
- * Average odds taken separates the player who grinds favourites from the one
- * hunting longshots; the two can hold identical balances and be playing
- * completely different games.
+ * the fun is seeing how somebody plays. Nothing here identifies an account.
  */
 export async function playerBettingStats(userId) {
   const user = await prisma.user.findUnique({
@@ -470,79 +469,21 @@ export async function playerBettingStats(userId) {
       displayName: true,
       balance: true,
       player: { select: { name: true } },
-      bets: {
-        orderBy: { createdAt: 'desc' },
-        include: {
-          market: {
-            select: {
-              team1Name: true,
-              team2Name: true,
-              roundName: true,
-              tournamentName: true,
-              winner: true,
-              team1Score: true,
-              team2Score: true
-            }
-          }
-        }
-      },
-      outrightBets: {
-        orderBy: { createdAt: 'desc' },
-        include: { market: { select: { tournamentName: true, winnerName: true } } }
-      }
+      bets: { select: { status: true, stake: true, odds: true, payout: true } },
+      outrightBets: { select: { status: true, stake: true, odds: true, payout: true } }
     }
   })
 
   if (!user) return null
 
-  const matchBets = user.bets.map(bet => ({
-    id: bet.id,
-    kind: 'match',
-    createdAt: bet.createdAt,
-    pick: bet.side === 1 ? bet.market.team1Name : bet.market.team2Name,
-    against: bet.side === 1 ? bet.market.team2Name : bet.market.team1Name,
-    context: bet.market.roundName,
-    tournamentName: bet.market.tournamentName,
-    stake: bet.stake,
-    odds: bet.odds,
-    potentialReturn: bet.potentialReturn,
-    status: bet.status,
-    payout: bet.payout,
-    result:
-      bet.market.team1Score === null
-        ? null
-        : `${bet.market.team1Score}-${bet.market.team2Score}`
-  }))
-
-  const outrightBets = user.outrightBets.map(bet => ({
-    id: bet.id,
-    kind: 'outright',
-    createdAt: bet.createdAt,
-    pick: bet.playerName,
-    against: null,
-    context: 'Winner tonight',
-    tournamentName: bet.market.tournamentName,
-    stake: bet.stake,
-    odds: bet.odds,
-    potentialReturn: bet.potentialReturn,
-    status: bet.status,
-    payout: bet.payout,
-    result: bet.market.winnerName
-  }))
-
-  const all = [...matchBets, ...outrightBets].sort(
-    (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
-  )
-
+  const all = [...user.bets, ...user.outrightBets]
   const settled = all.filter(bet => bet.status === 'won' || bet.status === 'lost')
   const won = settled.filter(bet => bet.status === 'won')
-  const staked = all.reduce((sum, bet) => sum + bet.stake, 0)
-  const returned = all.reduce((sum, bet) => sum + bet.payout, 0)
   const settledStake = settled.reduce((sum, bet) => sum + bet.stake, 0)
   const settledReturn = settled.reduce((sum, bet) => sum + bet.payout, 0)
 
-  // Odds below 2 are odds-on: the market thinks your pick is more likely than
-  // not. Splitting on that is what distinguishes styles of play.
+  // Odds below 2 are odds-on: the market thinks the pick is more likely than
+  // not. Splitting there is what distinguishes styles of play.
   const favourites = settled.filter(bet => bet.odds < 2)
   const underdogs = settled.filter(bet => bet.odds >= 2)
   const rate = list =>
@@ -561,10 +502,9 @@ export async function playerBettingStats(userId) {
       settled: settled.length,
       won: won.length,
       hitRate: rate(settled),
-      staked,
-      returned,
-      // Only settled bets can have a return, so an open stake would drag this
-      // down for no reason.
+      staked: all.reduce((sum, bet) => sum + bet.stake, 0),
+      returned: all.reduce((sum, bet) => sum + bet.payout, 0),
+      // Settled bets only - an open stake has not had the chance to come back.
       roi: settledStake > 0
         ? Math.round(((settledReturn - settledStake) / settledStake) * 1000) / 10
         : null,
@@ -575,9 +515,77 @@ export async function playerBettingStats(userId) {
       biggestWin: won.reduce((best, bet) => Math.max(best, bet.payout), 0),
       favourites: { bets: favourites.length, hitRate: rate(favourites) },
       underdogs: { bets: underdogs.length, hitRate: rate(underdogs) }
-    },
-    bets: all.slice(0, 50)
+    }
   }
+}
+
+/**
+ * The bets themselves, with what each was on.
+ *
+ * Split from the stats because this is the expensive half - it joins both
+ * market tables for the fixture names and results - and most people opening a
+ * row want the summary, not the ledger.
+ */
+export async function playerBets(userId, { limit = 50 } = {}) {
+  const [matches, outrights] = await Promise.all([
+    prisma.bet.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: {
+        market: {
+          select: {
+            team1Name: true,
+            team2Name: true,
+            roundName: true,
+            tournamentName: true,
+            team1Score: true,
+            team2Score: true
+          }
+        }
+      }
+    }),
+    prisma.outrightBet.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: { market: { select: { tournamentName: true, winnerName: true } } }
+    })
+  ])
+
+  const shape = bet => ({
+    id: bet.id,
+    createdAt: bet.createdAt,
+    stake: bet.stake,
+    odds: bet.odds,
+    potentialReturn: bet.potentialReturn,
+    status: bet.status,
+    payout: bet.payout
+  })
+
+  const all = [
+    ...matches.map(bet => ({
+      ...shape(bet),
+      kind: 'match',
+      pick: bet.side === 1 ? bet.market.team1Name : bet.market.team2Name,
+      against: bet.side === 1 ? bet.market.team2Name : bet.market.team1Name,
+      context: bet.market.roundName,
+      tournamentName: bet.market.tournamentName,
+      result:
+        bet.market.team1Score === null ? null : `${bet.market.team1Score}-${bet.market.team2Score}`
+    })),
+    ...outrights.map(bet => ({
+      ...shape(bet),
+      kind: 'outright',
+      pick: bet.playerName,
+      against: null,
+      context: 'Winner tonight',
+      tournamentName: bet.market.tournamentName,
+      result: bet.market.winnerName
+    }))
+  ]
+
+  return all.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, limit)
 }
 
 export const BETTING_CONFIG = { STARTING_BALANCE, MAX_ODDS, MIN_ODDS, MIN_STAKE }

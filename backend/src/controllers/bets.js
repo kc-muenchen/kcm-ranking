@@ -4,7 +4,8 @@ import {
   listMarkets,
   listMyBets,
   placeBet,
-  playerBettingStats
+  playerBettingStats,
+  playerBets
 } from '../services/betting-service.js'
 import { getLiveTournament } from '../services/live-service.js'
 
@@ -81,6 +82,15 @@ export async function getPlayerStats(req, res, next) {
     const stats = await playerBettingStats(String(req.params.userId))
     if (!stats) return res.status(404).json({ error: 'No such player.' })
     res.json({ success: true, data: stats })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// GET /api/bets/player/:userId/bets - the list, fetched only when asked for
+export async function getPlayerBets(req, res, next) {
+  try {
+    res.json({ success: true, data: await playerBets(String(req.params.userId)) })
   } catch (error) {
     next(error)
   }

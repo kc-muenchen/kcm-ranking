@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
+import { CaretDown } from '@phosphor-icons/react'
 import { API_ENDPOINTS, apiFetch } from '../config/api'
 
 interface Bet {
@@ -33,7 +34,6 @@ interface Detail {
     favourites: { bets: number; hitRate: number | null }
     underdogs: { bets: number; hitRate: number | null }
   }
-  bets: Bet[]
 }
 
 const Metric = ({ label, value, tone }: { label: string; value: string; tone?: string }) => (
@@ -63,6 +63,12 @@ function BettingPlayerDetail({ userId }: { userId: string }) {
   const [detail, setDetail] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // The bet list is the expensive half - it joins both market tables for the
+  // fixture names - so it is not fetched until somebody actually asks for it.
+  const [bets, setBets] = useState<Bet[] | null>(null)
+  const [showBets, setShowBets] = useState(false)
+  const [loadingBets, setLoadingBets] = useState(false)
+
   useEffect(() => {
     apiFetch(API_ENDPOINTS.bets.player(userId))
       .then(response => setDetail(response.data))
@@ -70,6 +76,21 @@ function BettingPlayerDetail({ userId }: { userId: string }) {
         setError(caught instanceof Error ? caught.message : 'Could not load that record.')
       )
   }, [userId])
+
+  const toggleBets = () => {
+    if (showBets) {
+      setShowBets(false)
+      return
+    }
+    setShowBets(true)
+    // Fetched once and kept - reopening the same list should not ask again.
+    if (bets || loadingBets) return
+    setLoadingBets(true)
+    apiFetch(API_ENDPOINTS.bets.playerBets(userId))
+      .then(response => setBets(response.data))
+      .catch(() => setBets([]))
+      .finally(() => setLoadingBets(false))
+  }
 
   if (error) return <p className="px-3 py-3 text-[0.875rem] text-down">{error}</p>
   if (!detail) return <p className="px-3 py-3 text-[0.875rem] text-fg-dim">Loading…</p>
@@ -107,42 +128,66 @@ function BettingPlayerDetail({ userId }: { userId: string }) {
         back yet. Odds under 2x are picks the market made favourite.
       </p>
 
-      <ul className="flex flex-col">
-        {detail.bets.map(bet => (
-          <li
-            key={bet.id}
-            className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line py-2 last:border-b-0"
-          >
-            <span className="eyebrow w-20 shrink-0">
-              {bet.kind === 'outright' ? 'Outright' : bet.context ?? 'Match'}
-            </span>
-            <span className="min-w-0 flex-1 text-[0.9375rem] text-fg">
-              {bet.pick}
-              {bet.against && <span className="text-fg-faint"> v {bet.against}</span>}
-            </span>
-            <span className="tnum shrink-0 text-[0.875rem] text-fg-dim">
-              {bet.stake} at {bet.odds}x
-            </span>
-            <span className={`tnum w-24 shrink-0 text-right text-[0.875rem] ${STATUS_TONE[bet.status]}`}>
-              {bet.status === 'won'
-                ? `+${bet.payout}`
-                : bet.status === 'lost'
-                  ? `−${bet.stake}`
-                  : bet.status === 'void'
-                    ? 'refunded'
-                    : `to win ${bet.potentialReturn}`}
-            </span>
-            {bet.result && (
-              <span className="tnum w-16 shrink-0 text-right text-[0.8125rem] text-fg-faint">
-                {bet.result}
-              </span>
-            )}
-          </li>
-        ))}
-        {detail.bets.length === 0 && (
-          <li className="py-2 text-[0.875rem] text-fg-dim">Nothing staked yet.</li>
-        )}
-      </ul>
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={toggleBets}
+          aria-expanded={showBets}
+          className="tactile flex w-fit items-center gap-1.5 text-[0.875rem] font-medium text-fg-dim hover:text-fg"
+        >
+          <CaretDown
+            size={11}
+            weight="bold"
+            className={`shrink-0 transition-transform ${showBets ? 'rotate-180' : ''}`}
+          />
+          {showBets ? 'Hide bets' : `Show ${stats.bets} ${stats.bets === 1 ? 'bet' : 'bets'}`}
+        </button>
+
+        {showBets &&
+          (loadingBets ? (
+            <p className="text-[0.875rem] text-fg-dim">Loading bets…</p>
+          ) : (
+            <ul className="flex flex-col">
+              {(bets ?? []).map(bet => (
+                <li
+                  key={bet.id}
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line py-2 last:border-b-0"
+                >
+                  <span className="eyebrow w-20 shrink-0">
+                    {bet.kind === 'outright' ? 'Outright' : bet.context ?? 'Match'}
+                  </span>
+                  <span className="min-w-0 flex-1 text-[0.9375rem] text-fg">
+                    {bet.pick}
+                    {bet.against && <span className="text-fg-faint"> v {bet.against}</span>}
+                  </span>
+                  <span className="tnum shrink-0 text-[0.875rem] text-fg-dim">
+                    {bet.stake} at {bet.odds}x
+                  </span>
+                  <span
+                    className={`tnum w-24 shrink-0 text-right text-[0.875rem] ${STATUS_TONE[bet.status]}`}
+                  >
+                    {bet.status === 'won'
+                      ? `+${bet.payout}`
+                      : bet.status === 'lost'
+                        ? `−${bet.stake}`
+                        : bet.status === 'void'
+                          ? 'refunded'
+                          : `to win ${bet.potentialReturn}`}
+                  </span>
+                  {bet.result && (
+                    <span className="tnum w-16 shrink-0 text-right text-[0.8125rem] text-fg-faint">
+                      {bet.result}
+                    </span>
+                  )}
+                </li>
+              ))}
+              {bets?.length === 0 && (
+                <li className="py-2 text-[0.875rem] text-fg-dim">Nothing staked yet.</li>
+              )}
+            </ul>
+          ))}
+      </div>
+
     </motion.div>
   )
 }
