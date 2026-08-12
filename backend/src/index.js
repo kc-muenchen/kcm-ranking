@@ -13,6 +13,7 @@ import trueskillRouter from './routes/trueskill.js';
 import liveRouter from './routes/live.js';
 import authRouter from './routes/auth.js';
 import betsRouter from './routes/bets.js';
+import adminRouter from './routes/admin.js';
 import outrightRouter from './routes/outright.js';
 import cookieParser from 'cookie-parser';
 import { attachUser } from './middleware/session.js';
@@ -125,6 +126,7 @@ app.use(`${API_PREFIX}/trueskill`, trueskillRouter);
 app.use(`${API_PREFIX}/live`, liveRouter);
 app.use(`${API_PREFIX}/auth`, authRouter);
 app.use(`${API_PREFIX}/bets`, betsRouter);
+app.use(`${API_PREFIX}/admin`, adminRouter);
 app.use(`${API_PREFIX}/outright`, outrightRouter);
 
 // Aliases routes - GET requests are read-only, POST/PUT/DELETE require auth

@@ -40,6 +40,11 @@ export const API_ENDPOINTS = {
     market: `${API_BASE_URL}/api/outright`,
     place: `${API_BASE_URL}/api/outright`,
   },
+  admin: {
+    users: `${API_BASE_URL}/api/admin/users`,
+    setAdmin: (id: string) => `${API_BASE_URL}/api/admin/users/${id}/admin`,
+    credits: (id: string) => `${API_BASE_URL}/api/admin/users/${id}/credits`,
+  },
   auth: {
     me: `${API_BASE_URL}/api/auth/me`,
     requestLink: `${API_BASE_URL}/api/auth/request-link`,

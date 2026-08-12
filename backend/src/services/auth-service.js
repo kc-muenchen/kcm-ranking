@@ -8,6 +8,7 @@
  */
 import crypto from 'node:crypto'
 import prisma from '../utils/db.js'
+import { isBootstrapAdmin } from './admin-service.js'
 
 /** A link is short-lived: long enough to walk to your inbox, not to leak. */
 const LINK_TTL_MINUTES = Number(process.env.LOGIN_LINK_TTL_MINUTES || 20)
@@ -53,10 +54,15 @@ export function isValidEmail(email) {
 export async function issueLoginToken(email, { ip } = {}) {
   const normalized = normalizeEmail(email)
 
+  // Admin listed in the environment is applied on every request, not only at
+  // creation, so adding an address to ADMIN_EMAILS takes effect without anyone
+  // touching the database.
+  const admin = isBootstrapAdmin(normalized)
+
   const user = await prisma.user.upsert({
     where: { email: normalized },
-    update: {},
-    create: { email: normalized }
+    update: admin ? { isAdmin: true } : {},
+    create: { email: normalized, isAdmin: admin }
   })
 
   const pending = await prisma.loginToken.count({

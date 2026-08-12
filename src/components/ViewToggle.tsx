@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Broadcast, CalendarBlank, CaretDown, ChartBar, Coins, Target, Trophy, Wrench } from '@phosphor-icons/react'
+import { Broadcast, CalendarBlank, CaretDown, ChartBar, Coins, ShieldCheck, Target, Trophy, Wrench } from '@phosphor-icons/react'
 import { spring, springSnappy } from '../lib/motion'
 
 const VIEWS = [
@@ -19,6 +19,9 @@ const LIVE_VIEW = { id: 'live', label: 'Live', icon: Broadcast } as const
 
 const TOOLS = [{ id: 'probability', label: 'Match Probability', icon: Target }] as const
 
+/** Only offered to admins; the endpoints behind it 404 for everyone else. */
+const ADMIN_TOOL = { id: 'admin', label: 'Manage accounts', icon: ShieldCheck } as const
+
 /**
  * Primary view switcher.
  *
@@ -28,11 +31,13 @@ const TOOLS = [{ id: 'probability', label: 'Match Probability', icon: Target }] 
 function ViewToggle({
   viewMode,
   onViewModeChange,
-  isLive = false
+  isLive = false,
+  isAdmin = false
 }: {
   viewMode: any
   onViewModeChange: any
   isLive?: boolean
+  isAdmin?: boolean
 }) {
   const [isToolsOpen, setIsToolsOpen] = useState(false)
   const toolsRef = useRef<HTMLDivElement | null>(null)
@@ -57,7 +62,8 @@ function ViewToggle({
     }
   }, [isToolsOpen])
 
-  const isToolActive = TOOLS.some(tool => tool.id === viewMode)
+  const tools = isAdmin ? [...TOOLS, ADMIN_TOOL] : TOOLS
+  const isToolActive = tools.some(tool => tool.id === viewMode)
   const views = isLive ? [LIVE_VIEW, ...VIEWS] : VIEWS
 
   return (
@@ -123,7 +129,7 @@ function ViewToggle({
               transition={springSnappy}
               className="absolute right-0 z-20 mt-1.5 w-full min-w-[13rem] origin-top overflow-hidden rounded-md border border-line-strong bg-surface-2 shadow-[var(--shadow-overlay)] sm:w-auto"
             >
-              {TOOLS.map(({ id, label, icon: Icon }) => (
+              {tools.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   type="button"

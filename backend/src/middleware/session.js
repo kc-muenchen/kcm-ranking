@@ -64,3 +64,14 @@ export function requireClaimedPlayer(req, res, next) {
   }
   next()
 }
+
+/** Rejects unless the signed-in account is an admin. */
+export function requireAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Sign in required' })
+  if (!req.user.isAdmin) {
+    // 404 rather than 403: there is no reason to confirm to a non-admin that
+    // an admin area exists.
+    return res.status(404).json({ error: 'Not found' })
+  }
+  next()
+}
