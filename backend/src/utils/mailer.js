@@ -10,7 +10,13 @@
  */
 import nodemailer from 'nodemailer'
 
-const FROM = process.env.MAIL_FROM || 'KCM Ranking <no-reply@kc-muenchen.de>'
+/**
+ * Read lazily, not at import time. ES imports are evaluated before the caller
+ * gets to run dotenv.config(), so a top-level read here silently produced the
+ * fallback address no matter what the environment said - and the fallback is
+ * not a real mailbox, so every send was rejected.
+ */
+const from = () => process.env.MAIL_FROM || 'KCM Ranking <no-reply@kc-muenchen.de>'
 const isProduction = () => process.env.NODE_ENV === 'production'
 
 let cachedTransport
@@ -66,6 +72,6 @@ export async function sendMail({ to, subject, text, html }) {
     return { delivered: false }
   }
 
-  await mailer.sendMail({ from: FROM, to, subject, text, html })
+  await mailer.sendMail({ from: from(), to, subject, text, html })
   return { delivered: true }
 }
