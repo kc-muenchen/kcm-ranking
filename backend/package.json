@@ -13,7 +13,8 @@
     "migrate:data": "node src/scripts/migrate-json-data.js",
     "migrate:aliases": "node src/scripts/migrate-aliases.js",
     "verify:conversion": "node src/scripts/verify-conversion.js",
-    "import:api": "node src/scripts/import-from-api.js"
+    "import:api": "node src/scripts/import-from-api.js",
+    "test:mail": "node src/scripts/test-mail.js"
   },
   "keywords": [
     "api",
