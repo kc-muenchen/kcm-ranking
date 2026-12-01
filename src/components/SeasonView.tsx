@@ -51,7 +51,7 @@ export const QualificationInfoBox = () => {
                 <li className="flex gap-2.5">
                   <span className="tnum shrink-0 text-fg-faint">02</span>
                   <span>
-                    Top <span className="tnum text-fg">20</span> players are{' '}
+                    Top <span className="tnum text-fg">32</span> players are{' '}
                     <span className="rounded-xs border border-up/40 px-1 py-px text-[0.9375rem] font-medium uppercase tracking-wide text-up">
                       qualified
                     </span>
@@ -60,16 +60,6 @@ export const QualificationInfoBox = () => {
                 </li>
                 <li className="flex gap-2.5">
                   <span className="tnum shrink-0 text-fg-faint">03</span>
-                  <span>
-                    Next <span className="tnum text-fg">5</span> are{' '}
-                    <span className="rounded-xs border border-warn/40 px-1 py-px text-[0.9375rem] font-medium uppercase tracking-wide text-warn">
-                      successors
-                    </span>{' '}
-                    if a spot opens.
-                  </span>
-                </li>
-                <li className="flex gap-2.5">
-                  <span className="tnum shrink-0 text-fg-faint">04</span>
                   <span>
                     Points by final placement — 1st <span className="tnum text-fg">25</span>, 2nd{' '}
                     <span className="tnum text-fg">20</span>, 3rd <span className="tnum text-fg">16</span>, 4th{' '}

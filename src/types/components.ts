@@ -44,7 +44,7 @@ export interface PlayerRecord {
   goalsAgainst: number
   goalDiff: number
   pointsPerGame: number | string
-  finaleStatus?: 'qualified' | 'successor' | null
+  finaleStatus?: 'qualified' | null
   external?: {
     nationalLicence?: string
     [key: string]: unknown
