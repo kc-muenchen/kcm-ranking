@@ -72,7 +72,7 @@ function SeasonSelector({
           </span>
           <span className={`text-[0.9375rem] leading-snug ${isOn ? 'text-fg' : 'text-fg-dim'}`}>
             Finale qualifiers only
-            <span className="ml-1.5 text-fg-faint">Top 20 + 5 successors, min. 10 games</span>
+            <span className="ml-1.5 text-fg-faint">Top 32, min. 10 games</span>
           </span>
         </button>
       </div>

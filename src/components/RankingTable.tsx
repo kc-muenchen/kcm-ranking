@@ -228,16 +228,6 @@ function RankingTable({
               </span>
             )
           }
-          if (status === 'successor') {
-            return (
-              <span
-                title="Next in line if a qualified player drops out"
-                className="whitespace-nowrap rounded-sm border border-warn/40 px-1.5 py-0.5 text-[0.8125rem] font-medium text-warn"
-              >
-                Reserve
-              </span>
-            )
-          }
           return <span className="text-fg-faint">--</span>
         }
       })
@@ -444,9 +434,8 @@ function RankingTable({
   const subtitle = (() => {
     if (viewMode === 'season') {
       const qualified = players.filter(p => (p as any).finaleStatus === 'qualified').length
-      const successors = players.filter(p => (p as any).finaleStatus === 'successor').length
-      if (qualified > 0 || successors > 0) {
-        return `${qualified} qualified${successors > 0 ? `, ${successors} in reach` : ''} · min. 10 events`
+      if (qualified > 0) {
+        return `${qualified} qualified · min. 10 events`
       }
       return `${players.length} players${selectedSeason ? ` · season ${selectedSeason}` : ''}`
     }

@@ -4,8 +4,7 @@ import { staggerChild, staggerParent } from '../lib/motion'
 import type { SeasonImpactRow } from '../hooks/useSeasonImpact'
 
 const STATUS_LABEL: Record<string, string> = {
-  qualified: 'Qualified',
-  successor: 'Reserve'
+  qualified: 'Qualified'
 }
 
 function statusLabel(status: string | null) {

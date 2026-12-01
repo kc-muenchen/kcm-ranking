@@ -824,10 +824,8 @@ export const processSeasonPlayers = async (tournaments: any[], seasonYear: strin
     let finaleStatus = null
     if (player.tournaments >= 10) {
       const eligibleIndex = eligiblePlayers.findIndex(p => p.name === player.name)
-      if (eligibleIndex < 20) {
+      if (eligibleIndex < 32) {
         finaleStatus = 'qualified'
-      } else if (eligibleIndex < 25) {
-        finaleStatus = 'successor'
       }
     }
     return {
