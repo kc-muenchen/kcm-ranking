@@ -250,8 +250,7 @@ function App() {
     }
     
     if (showFinaleQualifiers) {
-      const eligiblePlayers = seasonPlayers.filter((player) => (player.tournaments ?? 0) >= 10)
-      return eligiblePlayers.slice(0, 25)
+      return seasonPlayers.filter((player) => player.finaleStatus === 'qualified')
     }
     
     return seasonPlayers
