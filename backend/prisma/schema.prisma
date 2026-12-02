@@ -54,9 +54,252 @@ model Player {
   teamPlayers     TeamPlayer[]
   standings       Standing[]
   aliases         PlayerAlias[] // Aliases that map to this player
-  
+  user            User?         // The account claiming to be this player, if any
+
   @@index([name])
   @@map("players")
+}
+
+// User model - an account, for the prediction game. Distinct from Player:
+// a Player is someone who has appeared in a tournament, a User is someone who
+// has signed in. They are linked once, at first sign-in.
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  displayName  String?
+  // The player this account claims to be. Unique, so two accounts cannot claim
+  // the same person. Nullable because an account exists before it is claimed.
+  playerId     String?   @unique
+  player       Player?   @relation(fields: [playerId], references: [id], onDelete: SetNull)
+  isAdmin      Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastSeenAt   DateTime?
+
+  // Play-money balance for the prediction game. Points, never currency.
+  // Stored rather than summed from the ledger so a bet can be checked and
+  // written in one transaction; the ledger is the audit trail beside it.
+  balance      Int       @default(1000)
+
+  // Relations
+  sessions     Session[]
+  loginTokens  LoginToken[]
+  bets         Bet[]
+  outrightBets OutrightBet[]
+  ledger       LedgerEntry[]
+
+  @@index([email])
+  @@map("users")
+}
+
+// BetMarket model - one bettable match.
+//
+// Mirrors a match in the tournament software rather than owning it: matches are
+// never imported while a tournament is in progress, so this holds only what is
+// needed to price, close and settle a bet, keyed by the upstream match id.
+model BetMarket {
+  id               String    @id @default(cuid())
+  // Upstream ids (tio:...). The match id is what makes a market unique.
+  externalMatchId  String    @unique
+  tournamentId     String
+  tournamentName   String?
+  roundName        String?
+
+  // Snapshot of the fixture, so a settled market still reads correctly long
+  // after the tournament has gone from the live feed.
+  team1Name        String
+  team2Name        String
+  team1Players     Json
+  team2Players     Json
+
+  /// Team 1's TrueSkill win probability, refreshed while the market is open.
+  /// Only for display: a bet stores the odds it was actually taken at.
+  team1Probability Float
+
+  /// open -> closed (match announced) -> settled, or void if it never resolved.
+  status           String    @default("open")
+  openedAt         DateTime  @default(now())
+  /// When betting stops. Checked when a bet is placed rather than relying on a
+  /// sync having run, so a market cannot be backed late just because nothing
+  /// happened upstream to trigger one. Null means "until it goes on a table".
+  closesAt         DateTime?
+  closedAt         DateTime?
+  settledAt        DateTime?
+
+  /// 1 or 2 once played.
+  winner           Int?
+  team1Score       Int?
+  team2Score       Int?
+
+  bets             Bet[]
+
+  @@index([tournamentId])
+  @@index([status])
+  @@map("bet_markets")
+}
+
+// Bet model - one stake by one account on one market.
+model Bet {
+  id              String    @id @default(cuid())
+  userId          String
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  marketId        String
+  market          BetMarket @relation(fields: [marketId], references: [id], onDelete: Cascade)
+
+  side            Int       // 1 or 2
+  stake           Int
+  /// Locked when the bet is placed. Later probability changes never move it.
+  odds            Float
+  potentialReturn Int
+
+  /// open -> won | lost | void
+  status          String    @default("open")
+  payout          Int       @default(0)
+  createdAt       DateTime  @default(now())
+  settledAt       DateTime?
+
+  // One bet per match per person: this is a prediction game, not a position to
+  // be averaged into.
+  @@unique([userId, marketId])
+  @@index([marketId])
+  @@index([userId])
+  @@map("bets")
+}
+
+// OutrightMarket model - one bet on who wins the whole tournament.
+//
+// Separate from BetMarket because that one is two-sided and this is N-way: a
+// Monster-DYP redraws partners every round, so an outright backs an individual
+// rather than a team, and the field is everyone entered.
+model OutrightMarket {
+  id             String    @id @default(cuid())
+  tournamentId   String    @unique
+  tournamentName String
+
+  /// open -> closed -> settled, or void if it never resolved.
+  status         String    @default("open")
+  /// Betting stops when this round begins (1-indexed). Late arrivals are the
+  /// reason it is not simply round 1.
+  closesAtRound  Int       @default(3)
+  totalRounds    Int?
+  roundsPlayed   Int       @default(0)
+  /// How many Monte Carlo runs produced the current prices.
+  simulations    Int       @default(0)
+
+  openedAt       DateTime  @default(now())
+  closedAt       DateTime?
+  settledAt      DateTime?
+  winnerName     String?
+
+  runners        OutrightRunner[]
+  bets           OutrightBet[]
+
+  @@index([status])
+  @@map("outright_markets")
+}
+
+// OutrightRunner model - one entrant's price, repriced after each round.
+model OutrightRunner {
+  id            String         @id @default(cuid())
+  marketId      String
+  market        OutrightMarket @relation(fields: [marketId], references: [id], onDelete: Cascade)
+
+  /// Canonical name, so a runner matches the ranking and the ratings.
+  playerName    String
+  /// Simulated chance of finishing first. Display only - a bet locks its odds.
+  probability   Float
+  odds          Float
+  /// Their position when the price was last computed.
+  points        Int            @default(0)
+  matchesPlayed Int            @default(0)
+
+  bets          OutrightBet[]
+
+  @@unique([marketId, playerName])
+  @@map("outright_runners")
+}
+
+// OutrightBet model - a stake on one entrant winning the night.
+model OutrightBet {
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  marketId        String
+  market          OutrightMarket @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  runnerId        String
+  runner          OutrightRunner @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+
+  /// Snapshot, so a settled bet still reads correctly.
+  playerName      String
+  stake           Int
+  odds            Float
+  potentialReturn Int
+
+  status          String         @default("open")
+  payout          Int            @default(0)
+  createdAt       DateTime       @default(now())
+  settledAt       DateTime?
+
+  // One stake per runner: backing two different players is a spread, backing
+  // the same one twice is just a bigger bet placed at two prices.
+  @@unique([userId, runnerId])
+  @@index([marketId])
+  @@index([userId])
+  @@map("outright_bets")
+}
+
+// LedgerEntry model - every movement of points, so a balance can be explained.
+model LedgerEntry {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Signed: negative for a stake, positive for a payout or refund.
+  amount       Int
+  balanceAfter Int
+  /// stake | payout | refund | grant
+  reason       String
+  betId        String?
+  note         String?
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@map("ledger_entries")
+}
+
+// LoginToken model - a single-use magic link.
+//
+// Only the hash is stored: a leaked database backup must not hand out working
+// sign-in links. Rows are kept after use rather than deleted so a replayed link
+// can be reported as already used rather than as invalid.
+model LoginToken {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  requestedIp String?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("login_tokens")
+}
+
+// Session model - a signed-in browser. Hashed for the same reason as above.
+model Session {
+  id         String   @id @default(cuid())
+  tokenHash  String   @unique
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  userAgent  String?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
 }
 
 // PlayerAlias model - maps name variations to canonical player names

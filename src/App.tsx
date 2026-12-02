@@ -8,6 +8,9 @@ import EliminationBracket from './components/EliminationBracket'
 import PlayerDetail from './components/PlayerDetail'
 import ProbabilityCalculator from './components/ProbabilityCalculator'
 import LiveView from './components/LiveView'
+import BettingLeaderboard from './components/BettingLeaderboard'
+import AdminView from './components/AdminView'
+import { useAuth } from './hooks/useAuth'
 import { AppLayout } from './components/AppLayout'
 import { SeasonView } from './components/SeasonView'
 import { EmptyState, ErrorState, LoadingView } from './components/ui/States'
@@ -43,6 +46,7 @@ if (typeof window !== 'undefined') {
 function App() {
   // Data state
   const { tournaments, loading, error } = useTournaments()
+  const { user: account } = useAuth()
   const { live, isLive, error: liveError, streaming: liveStreaming, refresh: refreshLive } = useLiveTournament()
   const [selectedTournament, setSelectedTournament] = useState<Tournament | null>(null)
   const [players, setPlayers] = useState<PlayerRecord[]>([])
@@ -264,7 +268,7 @@ function App() {
 
   // The views that render the standings table. Live and the probability tool
   // both bring their own layout.
-  const isRankingView = viewMode !== 'probability' && viewMode !== 'live'
+  const isRankingView = viewMode !== 'probability' && viewMode !== 'live' && viewMode !== 'predictions' && viewMode !== 'admin'
 
   // Loading state
   if (loading) {
@@ -337,6 +341,7 @@ function App() {
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
           isLive={isLive}
+          isAdmin={Boolean(account?.isAdmin)}
         />
 
         {viewMode === 'live' && (
@@ -349,6 +354,10 @@ function App() {
             onPlayerSelect={handlePlayerSelect}
           />
         )}
+
+        {viewMode === 'predictions' && <BettingLeaderboard />}
+
+        {viewMode === 'admin' && <AdminView />}
 
         {viewMode === 'tournament' && (
           <TournamentSelector

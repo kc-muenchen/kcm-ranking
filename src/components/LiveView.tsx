@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowClockwise, Broadcast, Hourglass } from '@phosphor-icons/react'
-import RankingTable from './RankingTable'
 import SeasonImpactTable from './SeasonImpactTable'
 import { LiveMatchCard } from './LiveMatchCard'
+import { CompactStandings, OutrightList, SidebarSection, TrophyIcon } from './LiveSidebar'
+import { useBetting } from '../hooks/useBetting'
+import { useOutright } from '../hooks/useOutright'
+import { useAuth } from '../hooks/useAuth'
+import { Coins } from '@phosphor-icons/react'
 import { EmptyState, ErrorState } from './ui/States'
 import { useSeasonImpact } from '../hooks/useSeasonImpact'
 import { processTournamentPlayers } from '../utils/playerProcessing'
@@ -60,6 +64,28 @@ function LiveView({
   const standings = useMemo<PlayerRecord[]>(
     () => (live?.data ? processTournamentPlayers(live.data) : []),
     [live?.data]
+  )
+
+  const { user } = useAuth()
+  const canBet = Boolean(user?.playerId)
+  const changeKey = `${live?.tournament?.id ?? ''}:${live?.progress?.playedMatches ?? 0}`
+
+  const { markets, balance, placeBet } = useBetting({
+    enabled: Boolean(live?.live),
+    signedIn: Boolean(user),
+    changeKey
+  })
+  const { market: outright, place: placeOutright, error: outrightError } = useOutright({
+    enabled: Boolean(live?.live),
+    changeKey
+  })
+  const [outrightPick, setOutrightPick] = useState<string | null>(null)
+  const [outrightStake, setOutrightStake] = useState(25)
+
+  // Markets are keyed by the upstream match id so a card can find its own.
+  const marketByMatch = useMemo(
+    () => new Map(markets.map(market => [market.externalMatchId, market])),
+    [markets]
   )
 
   const running = live?.matches?.filter(match => match.status === 'running') ?? []
@@ -146,6 +172,12 @@ function LiveView({
             </span>
           )}
           {error && <span className="text-warn">· last refresh failed</span>}
+          {balance !== null && (
+            <span className="ml-auto flex items-center gap-1.5 text-[0.875rem] text-fg-dim">
+              <Coins size={14} weight="bold" className="text-accent" />
+              <span className="tnum font-medium text-fg">{balance}</span> points
+            </span>
+          )}
         </div>
       </header>
 
@@ -165,54 +197,116 @@ function LiveView({
           }
         />
       ) : (
-        <>
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold tracking-tight text-fg">Matches</h2>
-          <p className="max-w-[62ch] text-sm leading-relaxed text-fg-dim">
-            Win chance comes from each player's TrueSkill rating, including the results already
-            played tonight.
-          </p>
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:gap-10">
+          {/* Left: what is happening, with the price on the same row as the
+              odds it prices. These used to be two sections listing the same
+              fixtures twice. */}
+          <section className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-base font-semibold tracking-tight text-fg">Matches</h2>
+              <p className="max-w-[62ch] text-sm leading-relaxed text-fg-dim">
+                Win chance comes from each player's TrueSkill rating, including tonight's results.
+                {canBet
+                  ? ' Tap a team to back it while the market is open.'
+                  : user
+                    ? ' Link your account to a player to place a bet.'
+                    : ' Sign in to place a bet.'}
+              </p>
+            </div>
+
+            {running.length === 0 && upcoming.length === 0 ? (
+              <p className="border-t border-line py-6 text-sm text-fg-dim">
+                No matches on the table right now — the next round has not been drawn yet.
+              </p>
+            ) : (
+              <motion.ul variants={staggerParent} initial="hidden" animate="show" className="flex flex-col">
+                {[...running, ...upcoming.slice(0, UPCOMING_LIMIT)].map(match => (
+                  <LiveMatchCard
+                    key={match.id}
+                    match={match}
+                    market={marketByMatch.get(match.id)}
+                    canBet={canBet}
+                    onBet={(side, stake) => {
+                      const market = marketByMatch.get(match.id)
+                      if (!market) return Promise.resolve()
+                      return placeBet(market.id, side, stake)
+                    }}
+                  />
+                ))}
+              </motion.ul>
+            )}
+
+            {upcoming.length > UPCOMING_LIMIT && (
+              <p className="text-[0.8125rem] text-fg-faint">
+                {upcoming.length - UPCOMING_LIMIT} further matches are drawn but not shown.
+              </p>
+            )}
+          </section>
+
+          {/* Right: the standing questions - who wins the night, and where
+              everyone is. Both compact; both expandable. */}
+          <div className="flex min-w-0 flex-col gap-8">
+            {outright && outright.runners.length > 0 && (
+              <SidebarSection
+                title="Winner tonight"
+                icon={<TrophyIcon />}
+                hint={
+                  outright.status === 'open'
+                    ? `Closes when round ${outright.closesAtRound} starts. Priced by simulating the rest of the night ${outright.simulations.toLocaleString()} times.`
+                    : undefined
+                }
+              >
+                <OutrightList
+                  runners={outright.runners}
+                  status={outright.status}
+                  winnerName={outright.winnerName}
+                  canBet={canBet && outright.status === 'open'}
+                  selectedId={outrightPick}
+                  onSelect={setOutrightPick}
+                />
+                {outrightPick && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                    {[10, 25, 50, 100].map(value => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setOutrightStake(value)}
+                        className={`tnum tactile rounded-sm border px-2 py-1 text-[0.8125rem] ${
+                          outrightStake === value
+                            ? 'border-accent bg-accent/10 text-fg'
+                            : 'border-line text-fg-dim hover:text-fg'
+                        }`}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => placeOutright(outrightPick, outrightStake).then(() => setOutrightPick(null))}
+                      className="tnum tactile rounded-sm bg-accent px-3 py-1.5 text-[0.8125rem] font-medium text-bg"
+                    >
+                      Bet {outrightStake}
+                    </button>
+                  </div>
+                )}
+                {outrightError && <p className="pt-1 text-[0.8125rem] text-down">{outrightError}</p>}
+              </SidebarSection>
+            )}
+
+            {standings.length > 0 && (
+              <SidebarSection title="Standings so far" hint="Position from the matches played tonight.">
+                <CompactStandings players={standings} onPlayerSelect={onPlayerSelect} />
+              </SidebarSection>
+            )}
+          </div>
+
+          {/* Full width beneath both columns: this table is nine columns wide. */}
+          {impact && impact.rows.length > 0 && (
+            <div className="lg:col-span-2">
+              <SeasonImpactTable rows={impact.rows} seasonYear={impact.seasonYear} />
+            </div>
+          )}
         </div>
-
-        {running.length === 0 && upcoming.length === 0 ? (
-          <p className="border-t border-line py-6 text-sm text-fg-dim">
-            No matches on the table right now — the next round has not been drawn yet.
-          </p>
-        ) : (
-          <motion.ul variants={staggerParent} initial="hidden" animate="show" className="flex flex-col">
-            {running.map(match => (
-              <LiveMatchCard key={match.id} match={match} />
-            ))}
-            {upcoming.slice(0, UPCOMING_LIMIT).map(match => (
-              <LiveMatchCard key={match.id} match={match} />
-            ))}
-          </motion.ul>
-        )}
-
-        {upcoming.length > UPCOMING_LIMIT && (
-          <p className="text-[0.8125rem] text-fg-faint">
-            {upcoming.length - UPCOMING_LIMIT} further matches are drawn but not shown.
-          </p>
-        )}
-      </section>
-
-      {standings.length > 0 && (
-        // RankingTable carries its own heading and explanation; `live` swaps
-        // both away from the "final placing" wording.
-        <RankingTable
-          players={standings}
-          viewMode="tournament"
-          onPlayerSelect={onPlayerSelect}
-          selectedSeason={null}
-          live
-        />
-      )}
-
-      {impact && impact.rows.length > 0 && (
-        <SeasonImpactTable rows={impact.rows} seasonYear={impact.seasonYear} />
-      )}
-        </>
       )}
     </motion.div>
   )

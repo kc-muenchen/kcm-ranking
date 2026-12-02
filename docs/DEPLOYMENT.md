@@ -674,6 +674,55 @@ results through the rating engine (~1s). That is what lets predictions sharpen
 as the evening goes on, and it is why the cache exists — lower the TTL only if
 you are willing to pay for it.
 
+## Accounts and the prediction game
+
+Members can sign in and back players in a points-only prediction game. **Points,
+never money** - there is no payment path anywhere in this, and real-money
+betting would need a licence under the Glucksspielstaatsvertrag.
+
+### Sign-in needs a mail server
+
+Sign-in is by magic link, so the backend must be able to send mail. It is the
+one hard new dependency:
+
+| Variable | Required | Notes |
+|---|---|---|
+| `SMTP_HOST` | yes | Without it sign-in returns 503 in production |
+| `SMTP_PORT` | no | Defaults to 587; 465 implies TLS |
+| `SMTP_USER` / `SMTP_PASSWORD` | no | Omit for an unauthenticated relay |
+| `MAIL_FROM` | no | Defaults to `KCM Ranking <no-reply@kc-muenchen.de>` |
+| `APP_URL` | recommended | Where sign-in links point; falls back to `CORS_ORIGIN` |
+
+With no SMTP configured **outside** production the link is written to the server
+log instead of sent, which is what makes local development work. In production
+that fallback is refused rather than silently "succeeding" - a sign-in link
+nobody receives would look identical to a working system.
+
+Nothing that can be used to sign in is stored readably: link and session tokens
+are kept as SHA-256 hashes, so a database dump cannot be replayed into an
+account. Sessions are httpOnly cookies, `SameSite=lax`, secure in production.
+
+### Betting
+
+| Variable | Default | Effect |
+|---|---|---|
+| `BET_WINDOW_SECONDS` | `120` | How long after a match goes on a table it can still be backed. `0` requires a genuine queue instead. |
+| `OUTRIGHT_ASSUMED_ROUNDS` | `7` | Rounds assumed for the winner market, until the feed draws more. |
+| `OUTRIGHT_RUNS` | `3000` | Monte Carlo runs per reprice. |
+| `SESSION_TTL_DAYS` | `30` | How long a sign-in lasts. |
+| `LOGIN_LINK_TTL_MINUTES` | `20` | How long a sign-in link lasts. |
+
+The window exists because this club plays four tables, so a 16-player round goes
+up all at once with no queue behind it - closing on announcement would leave
+nothing bettable at all. And because only final results are recorded, never live
+scores, leaving markets open until a score appeared would last the whole match.
+See `betting-service.js` for the reasoning.
+
+Outright prices come from simulating the rest of the tournament, not a formula.
+The ranking model was checked against ten finished tournaments and identified
+the actual winner in every one that had usable data. Its known weakness is the
+draw: pairing is uniformly random, where Kickertool may avoid repeat partners.
+
 ## Next Steps
 
 - Configure [CI/CD Pipeline](./CI_CD.md) for automated deployments

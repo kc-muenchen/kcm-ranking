@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Broadcast, CalendarBlank, CaretDown, ChartBar, Target, Trophy, Wrench } from '@phosphor-icons/react'
+import { Broadcast, CalendarBlank, CaretDown, ChartBar, Coins, ShieldCheck, Target, Trophy, Wrench } from '@phosphor-icons/react'
 import { spring, springSnappy } from '../lib/motion'
 
 const VIEWS = [
   { id: 'overall', label: 'Overall', icon: Trophy },
   { id: 'season', label: 'Season', icon: ChartBar },
-  { id: 'tournament', label: 'Tournament', icon: CalendarBlank }
+  { id: 'tournament', label: 'Tournament', icon: CalendarBlank },
+  { id: 'predictions', label: 'Predictions', icon: Coins }
 ] as const
 
 /**
@@ -18,6 +19,9 @@ const LIVE_VIEW = { id: 'live', label: 'Live', icon: Broadcast } as const
 
 const TOOLS = [{ id: 'probability', label: 'Match Probability', icon: Target }] as const
 
+/** Only offered to admins; the endpoints behind it 404 for everyone else. */
+const ADMIN_TOOL = { id: 'admin', label: 'Manage accounts', icon: ShieldCheck } as const
+
 /**
  * Primary view switcher.
  *
@@ -27,11 +31,13 @@ const TOOLS = [{ id: 'probability', label: 'Match Probability', icon: Target }] 
 function ViewToggle({
   viewMode,
   onViewModeChange,
-  isLive = false
+  isLive = false,
+  isAdmin = false
 }: {
   viewMode: any
   onViewModeChange: any
   isLive?: boolean
+  isAdmin?: boolean
 }) {
   const [isToolsOpen, setIsToolsOpen] = useState(false)
   const toolsRef = useRef<HTMLDivElement | null>(null)
@@ -56,12 +62,13 @@ function ViewToggle({
     }
   }, [isToolsOpen])
 
-  const isToolActive = TOOLS.some(tool => tool.id === viewMode)
+  const tools = isAdmin ? [...TOOLS, ADMIN_TOOL] : TOOLS
+  const isToolActive = tools.some(tool => tool.id === viewMode)
   const views = isLive ? [LIVE_VIEW, ...VIEWS] : VIEWS
 
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex w-full gap-0.5 rounded-md border border-line bg-surface p-0.5 sm:w-auto">
+      <div className="flex w-full gap-0.5 overflow-x-auto rounded-md border border-line bg-surface p-0.5 sm:w-auto">
         {views.map(({ id, label, icon: Icon }) => {
           const isActive = viewMode === id
           const isLiveTab = id === LIVE_VIEW.id
@@ -71,7 +78,7 @@ function ViewToggle({
               type="button"
               onClick={() => onViewModeChange(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`tactile relative flex flex-1 items-center justify-center gap-1.5 rounded-sm px-3 py-1.5 text-[0.9375rem] font-medium sm:flex-none ${
+              className={`tactile relative flex flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-3 py-1.5 text-[0.9375rem] font-medium sm:flex-none ${
                 isActive ? 'text-fg' : isLiveTab ? 'text-up hover:text-up' : 'text-fg-dim hover:text-fg'
               }`}
             >
@@ -122,7 +129,7 @@ function ViewToggle({
               transition={springSnappy}
               className="absolute right-0 z-20 mt-1.5 w-full min-w-[13rem] origin-top overflow-hidden rounded-md border border-line-strong bg-surface-2 shadow-[var(--shadow-overlay)] sm:w-auto"
             >
-              {TOOLS.map(({ id, label, icon: Icon }) => (
+              {tools.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   type="button"
